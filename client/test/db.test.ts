@@ -152,6 +152,7 @@ describe("getClipsForDate", () => {
             model: "gemini-2.5-flash",
           },
         ],
+        weather: null,
       },
       {
         id: 100,
@@ -177,6 +178,7 @@ describe("getClipsForDate", () => {
             model: "gemini-2.5-flash",
           },
         ],
+        weather: null,
       },
     ]);
   });
@@ -267,6 +269,7 @@ describe("getAudioIdentificationsForDate", () => {
         confidence: 0.75,
         audioPath: null,
         speciesImagePath: null,
+        weather: null,
       },
       {
         id: cardinalId,
@@ -276,6 +279,7 @@ describe("getAudioIdentificationsForDate", () => {
         confidence: 0.88,
         audioPath: "downloads/2026/7/4/audio-501.wav",
         speciesImagePath: "downloads/species/cardinalis-cardinalis.jpg",
+        weather: null,
       },
     ]);
   });
@@ -649,4 +653,66 @@ describe("formatDateHeading", () => {
       expect(formatDateHeading("2026-01-01")).toBe("Thursday, January 1, 2026");
     }
   );
+});
+
+describe("weather joins and legacy DB compatibility", () => {
+  it("joins weather rows onto clips and audio identifications, returning null when unset", async () => {
+    const weatherId = testDb.addWeather({
+      observedAt: "2026-07-04T18:00:00Z",
+      temperatureF: 74.2,
+      apparentTemperatureF: 76.0,
+      weatherCode: 2,
+      isDay: true,
+      relativeHumidity: 62,
+      dewPointF: 60.1,
+      windSpeedMph: 8.4,
+      windGustsMph: 15.2,
+      windDirectionDeg: 225,
+      cloudCover: 45,
+      pressureMslHpa: 1014.6,
+      visibilityMi: 10,
+      uvIndex: 6.2,
+    });
+
+    testDb.addClip({ id: 1, createdAt: "2026-07-04T18:10:00Z", weatherId });
+    testDb.addClip({ id: 2, createdAt: "2026-07-04T19:10:00Z" });
+    testDb.addAudio({ birdnetDetectionId: 1, detectedAt: "2026-07-04T18:15:00Z", species: "Blue Jay", weatherId });
+    testDb.addAudio({ birdnetDetectionId: 2, detectedAt: "2026-07-04T19:15:00Z", species: "Crow" });
+
+    const { getClipsForDate, getAudioIdentificationsForDate } = await loadDb();
+    const clips = getClipsForDate("2026-07-04");
+    const audio = getAudioIdentificationsForDate("2026-07-04");
+
+    const expectedWeather = {
+      observedAt: "2026-07-04T18:00:00Z",
+      temperatureF: 74.2,
+      apparentTemperatureF: 76.0,
+      weatherCode: 2,
+      isDay: true,
+      relativeHumidity: 62,
+      dewPointF: 60.1,
+      windSpeedMph: 8.4,
+      windGustsMph: 15.2,
+      windDirectionDeg: 225,
+      cloudCover: 45,
+      pressureMslHpa: 1014.6,
+      visibilityMi: 10,
+      uvIndex: 6.2,
+    };
+
+    expect(clips.find((c) => c.id === 1)?.weather).toEqual(expectedWeather);
+    expect(clips.find((c) => c.id === 2)?.weather).toBeNull();
+    expect(audio.find((a) => a.species === "Blue Jay")?.weather).toEqual(expectedWeather);
+    expect(audio.find((a) => a.species === "Crow")?.weather).toBeNull();
+  });
+
+  it("falls back cleanly to weather: null on a legacy DB without the weather table", async () => {
+    testDb.addClip({ id: 1, createdAt: "2026-07-04T18:10:00Z" });
+    testDb.addAudio({ birdnetDetectionId: 1, detectedAt: "2026-07-04T18:15:00Z", species: "Blue Jay" });
+    testDb.db.exec("DROP TABLE weather");
+
+    const { getClipsForDate, getAudioIdentificationsForDate } = await loadDb();
+    expect(getClipsForDate("2026-07-04")[0].weather).toBeNull();
+    expect(getAudioIdentificationsForDate("2026-07-04")[0].weather).toBeNull();
+  });
 });

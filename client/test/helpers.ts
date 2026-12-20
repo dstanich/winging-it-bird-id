@@ -25,8 +25,26 @@ export function createTempDirFactory(): () => string {
   };
 }
 
-// Mirrors the tables/columns created by server/lib/sqlite-storage.js _createSchema().
+// Mirrors the tables/columns created by server/lib/sqlite-storage.ts _createSchema().
 const SCHEMA = `
+  CREATE TABLE weather (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    observed_at TEXT NOT NULL UNIQUE,
+    temperature_f REAL,
+    apparent_temperature_f REAL,
+    weather_code INTEGER,
+    is_day INTEGER,
+    relative_humidity REAL,
+    dew_point_f REAL,
+    wind_speed_mph REAL,
+    wind_gusts_mph REAL,
+    wind_direction_deg REAL,
+    cloud_cover REAL,
+    pressure_msl_hpa REAL,
+    visibility_mi REAL,
+    uv_index REAL,
+    created_at TEXT
+  );
   CREATE TABLE clips (
     id INTEGER PRIMARY KEY,
     created_at TEXT,
@@ -38,7 +56,8 @@ const SCHEMA = `
     thumbnail TEXT,
     media TEXT,
     time_zone TEXT,
-    local_thumbnail_path TEXT
+    local_thumbnail_path TEXT,
+    weather_id INTEGER REFERENCES weather(id)
   );
   CREATE TABLE settings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -79,6 +98,7 @@ const SCHEMA = `
     end_time TEXT,
     local_audio_path TEXT,
     species_image_id INTEGER REFERENCES species_images(id),
+    weather_id INTEGER REFERENCES weather(id),
     created_at TEXT
   );
   CREATE TABLE daily_images (
@@ -92,10 +112,28 @@ const SCHEMA = `
   );
 `;
 
+export interface WeatherInput {
+  observedAt: string;
+  temperatureF?: number | null;
+  apparentTemperatureF?: number | null;
+  weatherCode?: number | null;
+  isDay?: boolean | null;
+  relativeHumidity?: number | null;
+  dewPointF?: number | null;
+  windSpeedMph?: number | null;
+  windGustsMph?: number | null;
+  windDirectionDeg?: number | null;
+  cloudCover?: number | null;
+  pressureMslHpa?: number | null;
+  visibilityMi?: number | null;
+  uvIndex?: number | null;
+}
+
 export interface ClipInput {
   id: number;
   createdAt: string;
   thumbnailPath?: string;
+  weatherId?: number | null;
 }
 
 export interface IdentificationInput {
@@ -118,6 +156,7 @@ export interface AudioInput {
   confidence?: number | null;
   audioPath?: string | null;
   speciesImageId?: number | null;
+  weatherId?: number | null;
 }
 
 /**
@@ -138,11 +177,40 @@ export function createTestDb(dir: string) {
           .run(name, value, isActive ? 1 : 0).lastInsertRowid
       );
     },
-    addClip({ id, createdAt, thumbnailPath }: ClipInput): number {
+    addWeather(weather: WeatherInput): number {
+      return Number(
+        db
+          .prepare(
+            `INSERT INTO weather (
+               observed_at, temperature_f, apparent_temperature_f, weather_code, is_day,
+               relative_humidity, dew_point_f, wind_speed_mph, wind_gusts_mph, wind_direction_deg,
+               cloud_cover, pressure_msl_hpa, visibility_mi, uv_index
+             )
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            weather.observedAt,
+            weather.temperatureF ?? null,
+            weather.apparentTemperatureF ?? null,
+            weather.weatherCode ?? null,
+            weather.isDay == null ? null : weather.isDay ? 1 : 0,
+            weather.relativeHumidity ?? null,
+            weather.dewPointF ?? null,
+            weather.windSpeedMph ?? null,
+            weather.windGustsMph ?? null,
+            weather.windDirectionDeg ?? null,
+            weather.cloudCover ?? null,
+            weather.pressureMslHpa ?? null,
+            weather.visibilityMi ?? null,
+            weather.uvIndex ?? null
+          ).lastInsertRowid
+      );
+    },
+    addClip({ id, createdAt, thumbnailPath, weatherId }: ClipInput): number {
       db.prepare(
-        `INSERT INTO clips (id, created_at, updated_at, device_name, network_name, type, source, media, time_zone, local_thumbnail_path)
-         VALUES (?, ?, ?, 'Camera', 'Reolink FTP', 'recording', 'ftp', 'clip.mp4', 'America/Chicago', ?)`
-      ).run(id, createdAt, createdAt, thumbnailPath ?? `downloads/thumb-${id}.jpg`);
+        `INSERT INTO clips (id, created_at, updated_at, device_name, network_name, type, source, media, time_zone, local_thumbnail_path, weather_id)
+         VALUES (?, ?, ?, 'Camera', 'Reolink FTP', 'recording', 'ftp', 'clip.mp4', 'America/Chicago', ?, ?)`
+      ).run(id, createdAt, createdAt, thumbnailPath ?? `downloads/thumb-${id}.jpg`, weatherId ?? null);
       return id;
     },
     addIdentification(ident: IdentificationInput): number {
@@ -177,8 +245,8 @@ export function createTestDb(dir: string) {
         db
           .prepare(
             `INSERT INTO audio_identifications
-               (birdnet_detection_id, species, scientific_name, confidence, detected_at, local_audio_path, species_image_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`
+               (birdnet_detection_id, species, scientific_name, confidence, detected_at, local_audio_path, species_image_id, weather_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             audio.birdnetDetectionId,
@@ -187,7 +255,8 @@ export function createTestDb(dir: string) {
             audio.confidence ?? null,
             audio.detectedAt,
             audio.audioPath ?? null,
-            audio.speciesImageId ?? null
+            audio.speciesImageId ?? null,
+            audio.weatherId ?? null
           ).lastInsertRowid
       );
     },

@@ -3,7 +3,10 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Clip, AudioIdentification } from "@/lib/db";
 import { isKnownSpecies, toTitleCase } from "@/lib/species";
+import { describeWeatherCode, formatTemperature, type Weather } from "@/lib/weather";
 import { Lightbox, type LightboxImage } from "@/components/lightbox";
+import { WeatherIcon } from "@/components/weather-icon";
+import { WeatherModal } from "@/components/weather-modal";
 
 type FeedItem =
   | { type: "video"; timestamp: string; clip: Clip }
@@ -147,6 +150,39 @@ function bySpecies(a: FeedItem, b: FeedItem): number {
   return newestFirst(a, b);
 }
 
+function WeatherBadge({
+  weather,
+  timeLabel,
+  onOpen,
+}: {
+  weather: Weather | null | undefined;
+  timeLabel: string;
+  onOpen: (weather: Weather, timeLabel: string) => void;
+}) {
+  if (!weather || (weather.temperatureF == null && weather.weatherCode == null)) {
+    return null;
+  }
+  const { label, icon } = describeWeatherCode(weather.weatherCode, weather.isDay);
+  const temp = weather.temperatureF != null ? formatTemperature(weather.temperatureF) : null;
+  const summary = temp ? `${temp}, ${label}` : label;
+  const ariaLabel = timeLabel
+    ? `Weather at ${timeLabel}: ${summary}. Click for details`
+    : `Weather: ${summary}. Click for details`;
+
+  return (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      title={`${summary} — click for weather details`}
+      onClick={() => onOpen(weather, timeLabel)}
+      className="inline-flex items-center gap-1 rounded-full bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
+    >
+      <WeatherIcon kind={icon} className="h-3.5 w-3.5 shrink-0" />
+      {temp && <span>{temp}</span>}
+    </button>
+  );
+}
+
 export function ClipGrid({
   clips,
   clipTimes,
@@ -164,6 +200,7 @@ export function ClipGrid({
   const [speciesMenuOpen, setSpeciesMenuOpen] = useState(false);
   const [sortOrder, setSortOrder] = useState<SortOrder>("time");
   const [selectedImage, setSelectedImage] = useState<LightboxImage | null>(null);
+  const [selectedWeather, setSelectedWeather] = useState<{ weather: Weather; timeLabel: string } | null>(null);
   const speciesMenuRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const pendingSnapshotRef = useRef<GridSnapshot | null>(null);
@@ -690,9 +727,16 @@ export function ClipGrid({
                 data-card-key={`video-${item.clip.id}`}
                 className="relative z-10 rounded-lg overflow-hidden bg-white dark:bg-zinc-900 shadow-sm"
               >
-                <p className="px-2 pt-2 text-sm font-medium text-zinc-500 dark:text-zinc-400">
-                  {clipTimes[item.clip.id]}
-                </p>
+                <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+                  <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
+                    {clipTimes[item.clip.id]}
+                  </p>
+                  <WeatherBadge
+                    weather={item.clip.weather}
+                    timeLabel={clipTimes[item.clip.id] ?? ""}
+                    onOpen={(weather, timeLabel) => setSelectedWeather({ weather, timeLabel })}
+                  />
+                </div>
                 <img
                   src={`/${item.clip.thumbnailPath}`}
                   alt={clipAlt(item.clip)}
@@ -746,13 +790,20 @@ export function ClipGrid({
                 data-card-key={`audio-${item.audio.id}`}
                 className="relative z-10 rounded-lg overflow-hidden bg-white dark:bg-zinc-900 shadow-sm"
               >
-                <div className="flex items-center justify-between px-2 pt-2">
+                <div className="flex items-center justify-between gap-2 px-2 py-1.5">
                   <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
                     {audioTimes[String(item.audio.id)]}
                   </p>
-                  <span className="text-xs text-zinc-400" aria-label="Audio detection" title="Audio detection">
-                    🔊
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <WeatherBadge
+                      weather={item.audio.weather}
+                      timeLabel={audioTimes[String(item.audio.id)] ?? ""}
+                      onOpen={(weather, timeLabel) => setSelectedWeather({ weather, timeLabel })}
+                    />
+                    <span className="text-xs text-zinc-400" aria-label="Audio detection" title="Audio detection">
+                      🔊
+                    </span>
+                  </div>
                 </div>
                 {item.audio.speciesImagePath ? (
                   <img
@@ -787,6 +838,11 @@ export function ClipGrid({
         })}
       </div>
       <Lightbox image={selectedImage} onClose={() => setSelectedImage(null)} />
+      <WeatherModal
+        weather={selectedWeather?.weather ?? null}
+        timeLabel={selectedWeather?.timeLabel ?? ""}
+        onClose={() => setSelectedWeather(null)}
+      />
     </>
   );
 }
