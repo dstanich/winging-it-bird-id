@@ -14,6 +14,8 @@ import type {
     SpeciesImageInput,
     SpeciesImageRow,
     StorageProvider,
+    WeatherInput,
+    WeatherRow,
 } from './types.ts';
 
 export class SQLiteStorage implements StorageProvider {
@@ -33,6 +35,25 @@ export class SQLiteStorage implements StorageProvider {
 
     _createSchema(): void {
         this.db.exec(`
+            CREATE TABLE IF NOT EXISTS weather (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                observed_at TEXT NOT NULL UNIQUE,
+                temperature_f REAL,
+                apparent_temperature_f REAL,
+                weather_code INTEGER,
+                is_day INTEGER,
+                relative_humidity REAL,
+                dew_point_f REAL,
+                wind_speed_mph REAL,
+                wind_gusts_mph REAL,
+                wind_direction_deg REAL,
+                cloud_cover REAL,
+                pressure_msl_hpa REAL,
+                visibility_mi REAL,
+                uv_index REAL,
+                created_at TEXT
+            );
+
             CREATE TABLE IF NOT EXISTS clips (
                 id INTEGER PRIMARY KEY,
                 created_at TEXT,
@@ -44,7 +65,8 @@ export class SQLiteStorage implements StorageProvider {
                 thumbnail TEXT,
                 media TEXT,
                 time_zone TEXT,
-                local_thumbnail_path TEXT
+                local_thumbnail_path TEXT,
+                weather_id INTEGER REFERENCES weather(id)
             );
 
             CREATE TABLE IF NOT EXISTS identifications (
@@ -94,6 +116,7 @@ export class SQLiteStorage implements StorageProvider {
                 end_time TEXT,
                 local_audio_path TEXT,
                 species_image_id INTEGER REFERENCES species_images(id),
+                weather_id INTEGER REFERENCES weather(id),
                 created_at TEXT
             );
 
@@ -114,6 +137,18 @@ export class SQLiteStorage implements StorageProvider {
         this._seedDefaultSettings();
         this._migrateDefaultPrompt();
         this._migrateIdentifications();
+        this._migrateWeather();
+    }
+
+    _migrateWeather(): void {
+        const clipColumns = this.db.pragma('table_info(clips)') as { name: string }[];
+        if (!clipColumns.some(c => c.name === 'weather_id')) {
+            this.db.exec('ALTER TABLE clips ADD COLUMN weather_id INTEGER REFERENCES weather(id)');
+        }
+        const audioColumns = this.db.pragma('table_info(audio_identifications)') as { name: string }[];
+        if (!audioColumns.some(c => c.name === 'weather_id')) {
+            this.db.exec('ALTER TABLE audio_identifications ADD COLUMN weather_id INTEGER REFERENCES weather(id)');
+        }
     }
 
     _migrateIdentifications(): void {
@@ -252,8 +287,8 @@ export class SQLiteStorage implements StorageProvider {
 
     addClip(clip: Clip): void {
         const insertClip = this.db.prepare(`
-            INSERT OR REPLACE INTO clips (id, created_at, updated_at, device_name, network_name, type, source, thumbnail, media, time_zone, local_thumbnail_path)
-            VALUES (@id, @created_at, @updated_at, @device_name, @network_name, @type, @source, @thumbnail, @media, @time_zone, @local_thumbnail_path)
+            INSERT OR REPLACE INTO clips (id, created_at, updated_at, device_name, network_name, type, source, thumbnail, media, time_zone, local_thumbnail_path, weather_id)
+            VALUES (@id, @created_at, @updated_at, @device_name, @network_name, @type, @source, @thumbnail, @media, @time_zone, @local_thumbnail_path, @weather_id)
         `);
 
         const insertIdentification = this.db.prepare(`
@@ -274,6 +309,7 @@ export class SQLiteStorage implements StorageProvider {
                 media: clip.media || null,
                 time_zone: clip.time_zone || null,
                 local_thumbnail_path: clip.localThumbnailPath || null,
+                weather_id: clip.weather_id ?? null,
             });
 
             let identifications = clip.birdIdentification;
@@ -350,9 +386,9 @@ export class SQLiteStorage implements StorageProvider {
     addAudioIdentification(record: AudioIdentificationInput): Database.RunResult {
         const insert = this.db.prepare(`
             INSERT OR IGNORE INTO audio_identifications
-                (birdnet_detection_id, species, scientific_name, species_code, confidence, verified, source, detected_at, begin_time, end_time, local_audio_path, species_image_id, created_at)
+                (birdnet_detection_id, species, scientific_name, species_code, confidence, verified, source, detected_at, begin_time, end_time, local_audio_path, species_image_id, weather_id, created_at)
             VALUES
-                (@birdnet_detection_id, @species, @scientific_name, @species_code, @confidence, @verified, @source, @detected_at, @begin_time, @end_time, @local_audio_path, @species_image_id, @created_at)
+                (@birdnet_detection_id, @species, @scientific_name, @species_code, @confidence, @verified, @source, @detected_at, @begin_time, @end_time, @local_audio_path, @species_image_id, @weather_id, @created_at)
         `);
         return insert.run({
             birdnet_detection_id: record.birdnet_detection_id,
@@ -367,6 +403,7 @@ export class SQLiteStorage implements StorageProvider {
             end_time: record.end_time || null,
             local_audio_path: record.local_audio_path || null,
             species_image_id: record.species_image_id ?? null,
+            weather_id: record.weather_id ?? null,
             created_at: record.created_at || new Date().toISOString(),
         });
     }
@@ -435,5 +472,86 @@ export class SQLiteStorage implements StorageProvider {
         // date is YYYY-MM-DD, so string comparison orders correctly.
         const result = this.db.prepare('DELETE FROM daily_images WHERE date < ?').run(cutoffDate);
         return { dailyImagesDeleted: result.changes };
+    }
+
+    getWeatherByHour(observedAtIso: string): WeatherRow | null {
+        const row = this.db.prepare('SELECT * FROM weather WHERE observed_at = ?').get(observedAtIso) as WeatherRow | undefined;
+        return row || null;
+    }
+
+    upsertWeatherBatch(records: WeatherInput[]): void {
+        if (records.length === 0) return;
+        const insert = this.db.prepare(`
+            INSERT INTO weather (
+                observed_at, temperature_f, apparent_temperature_f, weather_code, is_day,
+                relative_humidity, dew_point_f, wind_speed_mph, wind_gusts_mph, wind_direction_deg,
+                cloud_cover, pressure_msl_hpa, visibility_mi, uv_index, created_at
+            )
+            VALUES (
+                @observed_at, @temperature_f, @apparent_temperature_f, @weather_code, @is_day,
+                @relative_humidity, @dew_point_f, @wind_speed_mph, @wind_gusts_mph, @wind_direction_deg,
+                @cloud_cover, @pressure_msl_hpa, @visibility_mi, @uv_index, @created_at
+            )
+            ON CONFLICT(observed_at) DO NOTHING
+        `);
+        const nowIso = new Date().toISOString();
+        const transaction = this.db.transaction((rows: WeatherInput[]) => {
+            for (const row of rows) {
+                insert.run({
+                    observed_at: row.observed_at,
+                    temperature_f: row.temperature_f ?? null,
+                    apparent_temperature_f: row.apparent_temperature_f ?? null,
+                    weather_code: row.weather_code ?? null,
+                    is_day: row.is_day ?? null,
+                    relative_humidity: row.relative_humidity ?? null,
+                    dew_point_f: row.dew_point_f ?? null,
+                    wind_speed_mph: row.wind_speed_mph ?? null,
+                    wind_gusts_mph: row.wind_gusts_mph ?? null,
+                    wind_direction_deg: row.wind_direction_deg ?? null,
+                    cloud_cover: row.cloud_cover ?? null,
+                    pressure_msl_hpa: row.pressure_msl_hpa ?? null,
+                    visibility_mi: row.visibility_mi ?? null,
+                    uv_index: row.uv_index ?? null,
+                    created_at: row.created_at || nowIso,
+                });
+            }
+        });
+        transaction(records);
+    }
+
+    getClipsMissingWeather(sinceIso: string): { id: number; created_at: string }[] {
+        return this.db.prepare(`
+            SELECT id, created_at FROM clips
+            WHERE weather_id IS NULL AND created_at IS NOT NULL AND created_at >= ?
+            ORDER BY created_at ASC
+        `).all(sinceIso) as { id: number; created_at: string }[];
+    }
+
+    setClipWeather(clipId: number, weatherId: number): void {
+        this.db.prepare('UPDATE clips SET weather_id = ? WHERE id = ?').run(weatherId, clipId);
+    }
+
+    getAudioIdentificationsMissingWeather(sinceIso: string): { id: number; detected_at: string }[] {
+        // BirdNET-Go timestamps carry a UTC offset (e.g. -05:00), so compare instants, not strings.
+        return this.db.prepare(`
+            SELECT id, detected_at FROM audio_identifications
+            WHERE weather_id IS NULL AND detected_at IS NOT NULL AND julianday(detected_at) >= julianday(?)
+            ORDER BY julianday(detected_at) ASC
+        `).all(sinceIso) as { id: number; detected_at: string }[];
+    }
+
+    setAudioIdentificationWeather(id: number, weatherId: number): void {
+        this.db.prepare('UPDATE audio_identifications SET weather_id = ? WHERE id = ?').run(weatherId, id);
+    }
+
+    pruneWeatherBefore(cutoffIso: string): { weatherDeleted: number } {
+        // Preserve any weather row still referenced by a clip or audio identification near the cutoff boundary.
+        const result = this.db.prepare(`
+            DELETE FROM weather
+            WHERE julianday(observed_at) < julianday(?)
+              AND id NOT IN (SELECT weather_id FROM clips WHERE weather_id IS NOT NULL)
+              AND id NOT IN (SELECT weather_id FROM audio_identifications WHERE weather_id IS NOT NULL)
+        `).run(cutoffIso);
+        return { weatherDeleted: result.changes };
     }
 }
