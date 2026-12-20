@@ -116,9 +116,13 @@ Every `bird-developer` task runs on a branch named `dev/<slug>` inside an isolat
      ```
    - **Visual Inspection during development (optional)**:
      - Ad-hoc screenshots may be captured during development or debugging if helpful for visual verification (`cd client && npm run screenshot`). However, the formal set of responsive screenshots intended for the PR itself must be deferred to Step 5.
-4. **Commit with Agent as Author**:
-   - Organize work into logical commits using Conventional Commits with a scope (`feat(server): ...`, `fix(client): ...`, `docs: ...`, `chore: ...`). Multiple commits are fine when they aid clarity, but do not go overboard (typically 1–3 commits for a task).
-   - The commit must come from the active coding agent (author) instead of the user; the user will then review the PR and merge it as themselves so it will ultimately be authored by both:
+4. **Split into Logical Commits with Agent as Author**:
+   - **Always break up larger changes into multiple logical commits** so the PR is easy for a human to review commit-by-commit:
+     - Whenever a task touches roughly **4 or more files** or spans **multiple concerns**, split the work into focused commits rather than bundling everything into one large commit. There is no 1–3 commit cap—use as many logical commits as needed for clarity.
+     - **Group by architectural layer / concern, keeping tests alongside the code they test** (e.g., schema/storage + storage tests, server logic + server tests, client data/UI + client tests, docs/config/scripts such as `AGENTS.md`, `README.md`, `.env.example`, or CI seed scripts). Stage files selectively (`git add <files>` or `git add -p`) so unrelated concerns do not mix within a commit.
+     - **Order commits cleanly by dependency** (e.g., schema/storage → server → client → docs/config) so reviewers can walk through the changes from foundation to surface. Full verification (`typecheck`, `test`, `lint`, `build`) only needs to be run on the complete branch state rather than re-run on every intermediate commit.
+     - Use **Conventional Commits with a scope** for every commit (`feat(server): ...`, `fix(client): ...`, `docs: ...`, `chore: ...`).
+   - **Author attribution**: The commits must come from the active coding agent (author) instead of the user; the user will then review the PR and merge it as themselves so it will ultimately be authored by both:
      - In **Antigravity**:
        ```bash
        git commit --author="Antigravity <noreply@google.com>" -m "..."
@@ -154,23 +158,27 @@ After initial implementation, tests, docs, and commits are complete, run the `bi
      - `d. Severity`
      - `e. Recommendation` (`fix` or `skip`)
 3. **Iterate if Needed**:
-   - **If zero findings have `Recommendation: fix`**: The review loop is complete; proceed to Step 5.
+   - **If zero findings have `Recommendation: fix`**: The review loop is complete; proceed to step 4 below (and then Step 5).
    - **If one or more findings have `Recommendation: fix`**:
-     - Address the `fix` items, re-run verification (`typecheck`, `test`, `lint`, `build`), and commit the fixes (authored by the agent as in Step 3).
+     - Address the `fix` items, re-run verification (`typecheck`, `test`, `lint`, `build`), and commit the fixes (authored by the agent as in Step 3)—using `git commit --fixup=<target-sha>` against the matching original logical commit(s) makes folding them back straightforward.
      - Re-run `bird-reviewer` on the updated branch state.
    - **Loop Cap (3 Rounds Maximum)**:
      - Run at most **3 rounds** of `bird-reviewer`. If any items still remain after Round 3 (or if a recommendation was intentionally skipped because it conflicted with explicit requirements), stop looping and document those items in the PR / session summary.
+4. **Fold Review Fixes into the Original Logical Commits**:
+   - Before moving to Step 5 (while `dev/<slug>` is still local and unpushed), rebase/fold any review-loop fix commits back into the corresponding original logical commits from Step 3 (e.g., `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash main`, or resetting and re-committing by logical group) so the PR history has no noisy "address review feedback" commits.
+   - If a review fix introduces a genuinely new logical concern not covered by an existing commit, place it in its own well-scoped commit in dependency order.
+   - Verify after rebasing that all commits preserve agent authorship (`git log --format="%h %an <%ae> %s" main..HEAD`), no files were lost or misgrouped, and if any conflict resolution occurred, re-run verification (`typecheck`, `test`, `lint`, `build`).
 
 ---
 
 ### Step 5: Capture UI Screenshots & Prepare or Publish the Pull Request
 
 > [!IMPORTANT]
-> The formal screenshots intended for the Pull Request (capturing desktop, tablet, and mobile layouts to attach to the PR or session summary) must only be taken here in Step 5 after all `bird-reviewer` review cycles and follow-up fix commits are finished. Ad-hoc screenshots during Step 3 or Step 4 are permitted if needed for development or review verification, but final PR screenshots must be deferred until just prior to opening or summarizing the PR.
+> The formal screenshots intended for the Pull Request (capturing desktop, tablet, and mobile layouts to attach to the PR or session summary) must only be taken here in Step 5 after all `bird-reviewer` review cycles, follow-up fixes, and commit cleanup are finished. Ad-hoc screenshots during Step 3 or Step 4 are permitted if needed for development or review verification, but final PR screenshots must be deferred until just prior to opening or summarizing the PR.
 
 1. **Capture UI Screenshots (for User-Facing UI Changes Across All Screen Sizes)**:
    - When changes affect client UI (pages, components, responsive layout, styling):
-     - After all `bird-reviewer` review cycles and any follow-up fix commits are finished, capture screenshots just prior to creating the PR or summarizing the PR in the session.
+     - After all `bird-reviewer` review cycles, follow-up fixes, and commit cleanup are finished, capture screenshots just prior to creating the PR or summarizing the PR in the session.
      - Ensure the client build is current (`cd client && npm run build`), then capture screenshots across **all standard screen sizes** (**desktop**, **tablet**, and **mobile**) to verify responsive layouts and provide complete visual documentation:
        ```bash
        cd client && npm run screenshot -- /path/to/route --all-sizes
