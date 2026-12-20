@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClipGrid } from "@/app/[date]/clip-grid";
-import type { AudioIdentification, Clip, Identification } from "@/lib/db";
+import type { AudioIdentification, Clip, Identification, Weather } from "@/lib/db";
 
 afterEach(cleanup);
 
@@ -865,5 +865,126 @@ describe("ClipGrid filter & sort animations (Option 1: FLIP + Scale/Fade)", () =
     expect(animateSpy).not.toHaveBeenCalled();
 
     delete (Element.prototype as Partial<Element>).animate;
+  });
+});
+
+describe("ClipGrid weather badge and modal", () => {
+  const sampleWeather: Weather = {
+    observedAt: "2026-07-04T19:00:00Z", // 2:00 PM CDT
+    temperatureF: 68.4,
+    apparentTemperatureF: 66.1,
+    weatherCode: 2,
+    isDay: true,
+    relativeHumidity: 54,
+    dewPointF: 50.8,
+    windSpeedMph: 9.2,
+    windGustsMph: 16.4,
+    windDirectionDeg: 315,
+    cloudCover: 45,
+    pressureMslHpa: 1013.25,
+    visibilityMi: 10,
+    uvIndex: 4.5,
+  };
+
+  it("renders weather badges on video and audio cards with weather, and omits them when weather is null", () => {
+    renderGrid({
+      clips: [
+        { ...clip(1, "2026-07-04T19:15:00Z"), weather: sampleWeather },
+        { ...clip(2, "2026-07-04T18:15:00Z"), weather: null },
+      ],
+      audioIdentifications: [
+        audio(1, "2026-07-04T19:20:00Z", { weather: { ...sampleWeather, temperatureF: 71.2, weatherCode: 61 } }),
+        audio(2, "2026-07-04T18:20:00Z", { weather: null }),
+      ],
+    });
+
+    const videoWithWeather = card("video 1");
+    expect(within(videoWithWeather).getByRole("button", { name: /weather at video 1: 68°F, Partly Cloudy/i })).toHaveTextContent("68°F");
+
+    const videoWithoutWeather = card("video 2");
+    expect(within(videoWithoutWeather).queryByRole("button", { name: /weather/i })).not.toBeInTheDocument();
+
+    const audioWithWeather = card("audio 1");
+    expect(within(audioWithWeather).getByRole("button", { name: /weather at audio 1: 71°F, Light Rain/i })).toHaveTextContent("71°F");
+
+    const audioWithoutWeather = card("audio 2");
+    expect(within(audioWithoutWeather).queryByRole("button", { name: /weather/i })).not.toBeInTheDocument();
+  });
+
+  it("opens the weather modal with all non-null metrics and attribution, and closes via button, backdrop, and Escape", async () => {
+    const user = userEvent.setup();
+    renderGrid({
+      clips: [{ ...clip(1, "2026-07-04T19:15:00Z"), weather: sampleWeather }],
+    });
+
+    const trigger = screen.getByRole("button", { name: /weather at video 1/i });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("68°F")).toBeInTheDocument();
+    expect(within(dialog).getByText("Partly Cloudy")).toBeInTheDocument();
+    expect(within(dialog).getByText("Feels like 66°F")).toBeInTheDocument();
+    expect(within(dialog).getByText(/video 1 · Weather for 2:00\sPM hour/)).toBeInTheDocument();
+    expect(within(dialog).getByText("54%")).toBeInTheDocument();
+    expect(within(dialog).getByText("51°F")).toBeInTheDocument();
+    expect(within(dialog).getByText("9 mph NW")).toBeInTheDocument();
+    expect(within(dialog).getByText("16 mph")).toBeInTheDocument();
+    expect(within(dialog).getByText("45%")).toBeInTheDocument();
+    expect(within(dialog).getByText("29.92 inHg (1013 hPa)")).toBeInTheDocument();
+    expect(within(dialog).getByText("10 mi")).toBeInTheDocument();
+    expect(within(dialog).getByText("4.5 (Moderate)")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Open-Meteo.com" })).toHaveAttribute("href", "https://open-meteo.com/");
+
+    // Close via × button and verify focus returns to trigger
+    await user.click(within(dialog).getByRole("button", { name: /close weather details/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+
+    // Reopen and close via Escape
+    await user.click(trigger);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // Reopen and close via backdrop click
+    await user.click(trigger);
+    await user.click(screen.getByRole("dialog"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("omits null archive metrics (visibility, UV index) and renders zero values cleanly", async () => {
+    const user = userEvent.setup();
+    renderGrid({
+      clips: [{
+        ...clip(1, "2026-01-15T12:15:00Z"),
+        weather: {
+          observedAt: "2026-01-15T12:00:00Z",
+          temperatureF: 0,
+          apparentTemperatureF: -5,
+          weatherCode: 0,
+          isDay: false,
+          relativeHumidity: 70,
+          dewPointF: null,
+          windSpeedMph: 0,
+          windGustsMph: null,
+          windDirectionDeg: 180,
+          cloudCover: 0,
+          pressureMslHpa: null,
+          visibilityMi: null,
+          uvIndex: null,
+        },
+      }],
+    });
+
+    const trigger = screen.getByRole("button", { name: /weather at video 1: 0°F, Clear Sky/i });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("0°F")).toBeInTheDocument();
+    expect(within(dialog).getByText("0 mph")).toBeInTheDocument(); // calm wind omits direction
+    expect(within(dialog).getByText("0%")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Visibility")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("UV Index")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Dew Point")).not.toBeInTheDocument();
   });
 });

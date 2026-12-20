@@ -8,6 +8,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Storage } from './storage.ts';
+import type { WeatherProvider } from './weather-provider.ts';
 
 /** A detection as returned by BirdNET-Go's /api/v2/detections (only the fields used here). */
 export interface BirdNetDetection {
@@ -40,6 +41,8 @@ export interface BirdNetOptions {
   lookbackHours: number;
   /** Location to store species images and audio clips. */
   downloadDir: string;
+  /** Optional weather provider used to attach hourly weather to detections. */
+  weatherProvider?: WeatherProvider;
 }
 
 const PAGE_SIZE = 100;
@@ -57,13 +60,15 @@ export class BirdNetProvider {
   minConfidence: number;
   lookbackHours: number;
   downloadDir: string;
+  weatherProvider?: WeatherProvider;
 
-  constructor(storage: Storage, { baseUrl, minConfidence, lookbackHours, downloadDir }: BirdNetOptions) {
+  constructor(storage: Storage, { baseUrl, minConfidence, lookbackHours, downloadDir, weatherProvider }: BirdNetOptions) {
     this.storage = storage;
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.minConfidence = minConfidence;
     this.lookbackHours = lookbackHours;
     this.downloadDir = downloadDir;
+    this.weatherProvider = weatherProvider;
   }
 
   async _fetchJson<T>(urlPath: string): Promise<T> {
@@ -152,6 +157,15 @@ export class BirdNetProvider {
         const localAudioPath = await this._downloadAudioClip(detection);
         const speciesImageId = await this._ensureSpeciesImage(detection.scientificName, detection.commonName);
 
+        let weatherId: number | null = null;
+        if (this.weatherProvider) {
+          try {
+            weatherId = await this.weatherProvider.getWeatherIdForTimestamp(detection.timestamp);
+          } catch (error) {
+            console.error(`Error fetching weather for BirdNET-Go detection ${detection.id}:`, error);
+          }
+        }
+
         this.storage.addAudioIdentification({
           birdnet_detection_id: detection.id,
           species: detection.commonName,
@@ -165,6 +179,7 @@ export class BirdNetProvider {
           end_time: detection.endTime,
           local_audio_path: localAudioPath,
           species_image_id: speciesImageId,
+          weather_id: weatherId,
         });
         persisted++;
       } catch (error) {

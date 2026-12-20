@@ -136,6 +136,7 @@ describe('BirdNetProvider', () => {
       end_time: d.endTime,
       local_audio_path: audioPath,
       species_image_id: 100,
+      weather_id: null,
     });
     expect(console.log).toHaveBeenCalledWith('✓ Synced 1 new BirdNET-Go audio detection(s)');
   });
@@ -309,6 +310,30 @@ describe('BirdNetProvider', () => {
       expect(await makeProvider(storage).syncDetections()).toBe(0);
       expect(storage.addSpeciesImage).not.toHaveBeenCalled();
       expect(storage.addAudioIdentification).not.toHaveBeenCalled();
+    });
+
+    it('attaches weather_id when weatherProvider is configured and still persists if weather lookup throws', async () => {
+      stubBirdNet({
+        pages: [{ data: [detection(2), detection(1)], total_pages: 1 }],
+      });
+      const storage = fakeStorage();
+      const weatherProvider = {
+        getWeatherIdForTimestamp: vi.fn()
+          .mockResolvedValueOnce(77)
+          .mockRejectedValueOnce(new Error('Open-Meteo down')),
+      };
+
+      const persisted = await makeProvider(storage, {
+        weatherProvider: weatherProvider as unknown as BirdNetOptions['weatherProvider'],
+      }).syncDetections();
+
+      expect(persisted).toBe(2);
+      expect(storage.addAudioIdentification.mock.calls[0][0].weather_id).toBe(77);
+      expect(storage.addAudioIdentification.mock.calls[1][0].weather_id).toBeNull();
+      expect(console.error).toHaveBeenCalledWith(
+        'Error fetching weather for BirdNET-Go detection 1:',
+        expect.any(Error),
+      );
     });
   });
 

@@ -178,11 +178,20 @@ describe('seedLocalDb', () => {
       expect(fs.existsSync(path.join(downloadDir, 'species', 'cyanocitta_cristata.jpg'))).toBe(true);
       expect(fs.existsSync(path.join(downloadDir, 'species', 'spinus_tristis.jpg'))).toBe(true);
 
-      const sampleClip = db.prepare('SELECT local_thumbnail_path FROM clips LIMIT 1').get() as { local_thumbnail_path: string };
+      const sampleClip = db.prepare('SELECT local_thumbnail_path, weather_id FROM clips LIMIT 1').get() as { local_thumbnail_path: string; weather_id: number | null };
       expect(fs.existsSync(sampleClip.local_thumbnail_path)).toBe(true);
+      expect(sampleClip.weather_id).not.toBeNull();
 
-      const sampleAudio = db.prepare('SELECT local_audio_path FROM audio_identifications LIMIT 1').get() as { local_audio_path: string };
+      const sampleAudio = db.prepare('SELECT local_audio_path, weather_id FROM audio_identifications LIMIT 1').get() as { local_audio_path: string; weather_id: number | null };
       expect(fs.existsSync(sampleAudio.local_audio_path)).toBe(true);
+      expect(sampleAudio.weather_id).not.toBeNull();
+
+      const weatherCount = (db.prepare('SELECT COUNT(*) as c FROM weather').get() as { c: number }).c;
+      const missingClipWeather = (db.prepare('SELECT COUNT(*) as c FROM clips WHERE weather_id IS NULL').get() as { c: number }).c;
+      const missingAudioWeather = (db.prepare('SELECT COUNT(*) as c FROM audio_identifications WHERE weather_id IS NULL').get() as { c: number }).c;
+      expect(weatherCount).toBeGreaterThan(0);
+      expect(missingClipWeather).toBe(0);
+      expect(missingAudioWeather).toBe(0);
     } finally {
       db.close();
     }

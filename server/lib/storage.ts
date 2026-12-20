@@ -11,6 +11,8 @@ import type {
     SpeciesImageInput,
     SpeciesImageRow,
     StorageProvider,
+    WeatherInput,
+    WeatherRow,
 } from './types.ts';
 
 /**
@@ -193,5 +195,59 @@ export class Storage implements StorageProvider {
      */
     pruneDailyImagesBefore(cutoffDate: string): { dailyImagesDeleted: number } {
         return this.provider.pruneDailyImagesBefore(cutoffDate);
+    }
+
+    /**
+     * Looks up a cached hourly weather record by its rounded UTC hour ISO string.
+     * @param observedAtIso - UTC hour ISO string, e.g. 2026-12-19T22:00:00Z.
+     */
+    getWeatherByHour(observedAtIso: string): WeatherRow | null {
+        return this.provider.getWeatherByHour(observedAtIso);
+    }
+
+    /**
+     * Inserts a batch of hourly weather rows, skipping hours already cached.
+     * @param records - Hourly weather records to persist.
+     */
+    upsertWeatherBatch(records: WeatherInput[]): void {
+        return this.provider.upsertWeatherBatch(records);
+    }
+
+    /**
+     * Returns clips within the window that do not yet have a weather_id assigned.
+     * @param sinceIso - ISO 8601 start instant (inclusive).
+     */
+    getClipsMissingWeather(sinceIso: string): { id: number; created_at: string }[] {
+        return this.provider.getClipsMissingWeather(sinceIso);
+    }
+
+    /**
+     * Associates a weather row with a clip.
+     */
+    setClipWeather(clipId: number, weatherId: number): void {
+        return this.provider.setClipWeather(clipId, weatherId);
+    }
+
+    /**
+     * Returns audio identifications within the window that do not yet have a weather_id assigned.
+     * @param sinceIso - ISO 8601 start instant (inclusive).
+     */
+    getAudioIdentificationsMissingWeather(sinceIso: string): { id: number; detected_at: string }[] {
+        return this.provider.getAudioIdentificationsMissingWeather(sinceIso);
+    }
+
+    /**
+     * Associates a weather row with an audio identification.
+     */
+    setAudioIdentificationWeather(id: number, weatherId: number): void {
+        return this.provider.setAudioIdentificationWeather(id, weatherId);
+    }
+
+    /**
+     * Deletes unreferenced weather rows strictly before the cutoff instant.
+     * @param cutoffIso - ISO 8601 cutoff instant.
+     */
+    pruneWeatherBefore(cutoffIso: string): { weatherDeleted: number } {
+        return this.provider.pruneWeatherBefore(cutoffIso);
     }
 }

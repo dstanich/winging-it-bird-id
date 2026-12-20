@@ -7,6 +7,7 @@ import { discoverNewClips } from './lib/ftp-clips.ts';
 import { Storage } from './lib/storage.ts';
 import { AIProvider } from './lib/ai-provider.ts';
 import { BirdNetProvider } from './lib/birdnet-provider.ts';
+import { WeatherProvider } from './lib/weather-provider.ts';
 import { pruneOldData } from './lib/retention.ts';
 import { applyCooldown, processClips } from './lib/clip-processing.ts';
 import { generateDailyImages } from './lib/daily-image.ts';
@@ -33,13 +34,29 @@ const BIRDNET_LOOKBACK_HOURS = parseInt(process.env.BIRDNET_LOOKBACK_HOURS || '4
 const VIDEO_COOLDOWN_SECONDS = parseInt(process.env.VIDEO_COOLDOWN_SECONDS || '0'); // 0 = disabled
 const DAILY_IMAGE_LOOKBACK_DAYS = parseInt(process.env.DAILY_IMAGE_LOOKBACK_DAYS || '7');
 const PROCESS_DELAY = parseInt(process.env.PROCESS_DELAY || '30000');
+const WEATHER_ENABLED = process.env.WEATHER_ENABLED === 'true';
+const WEATHER_LATITUDE = process.env.WEATHER_LATITUDE;
+const WEATHER_LONGITUDE = process.env.WEATHER_LONGITUDE;
 
 // Persistence / AI
 let downloadDir: string;
 let storage: Storage;
 let aiProvider: AIProvider;
+let weatherProvider: WeatherProvider | undefined;
 let birdnetProvider: BirdNetProvider | undefined;
 let isProcessing = false;
+
+function parseWeatherCoordinates(
+  rawLat: string | undefined,
+  rawLon: string | undefined,
+): { latitude: number; longitude: number } | null {
+  if (!rawLat?.trim() || !rawLon?.trim()) return null;
+  const latitude = Number(rawLat);
+  const longitude = Number(rawLon);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
+}
 
 /**
  * Initialize application
@@ -57,12 +74,24 @@ function initializeApp(): void {
   storage = new Storage();
   aiProvider = new AIProvider(storage);
 
+  if (WEATHER_ENABLED) {
+    const coords = parseWeatherCoordinates(WEATHER_LATITUDE, WEATHER_LONGITUDE);
+    if (coords) {
+      weatherProvider = new WeatherProvider(storage, coords);
+    } else {
+      console.warn(
+        'WEATHER_ENABLED=true but WEATHER_LATITUDE / WEATHER_LONGITUDE are missing or invalid (expected lat in [-90, 90], lon in [-180, 180]); weather disabled',
+      );
+    }
+  }
+
   if (BIRDNET_ENABLED && BIRDNET_GO_URL) {
     birdnetProvider = new BirdNetProvider(storage, {
       baseUrl: BIRDNET_GO_URL,
       minConfidence: BIRDNET_MIN_CONFIDENCE,
       lookbackHours: BIRDNET_LOOKBACK_HOURS,
       downloadDir,
+      weatherProvider,
     });
   }
 }
@@ -86,6 +115,8 @@ async function checkForNewClips(): Promise<Clip[]> {
  * Check for new clips and process them
  */
 async function checkAndProcessClips(): Promise<void> {
+  weatherProvider?.resetPass();
+
   try {
     await pruneOldData(storage, downloadDir, RETENTION_DAYS);
   } catch (error) {
@@ -106,9 +137,16 @@ async function checkAndProcessClips(): Promise<void> {
   clips = await processClips(clips, aiProvider, PROCESS_DELAY);
 
   // Add all successfully processed clips to storage and commit
-  clips.forEach(clip => {
+  for (const clip of clips) {
+    if (weatherProvider && clip.created_at) {
+      try {
+        clip.weather_id = await weatherProvider.getWeatherIdForTimestamp(clip.created_at);
+      } catch (error) {
+        console.error(`Error fetching weather for clip ${clip.id}:`, error);
+      }
+    }
     storage.addClip(clip);
-  });
+  }
   storage.commit();
 
   // Raw uploads are only needed to produce a thumbnail; once a clip is
@@ -122,6 +160,14 @@ async function checkAndProcessClips(): Promise<void> {
       console.error(`Error removing processed video ${clip.localVideoPath}:`, error);
     }
   });
+
+  if (weatherProvider) {
+    try {
+      await weatherProvider.backfillMissingWeather(RETENTION_DAYS);
+    } catch (error) {
+      console.error('Error backfilling missing weather:', error);
+    }
+  }
 
   // Generate daily species images; generateDailyImages() works out which days are ready
   try {

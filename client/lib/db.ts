@@ -1,8 +1,45 @@
 import Database from "better-sqlite3";
 import path from "path";
 import { isUnknownSpecies, toTitleCase } from "./species";
+import type { Weather } from "./weather";
 
-interface ClipRow {
+export type { Weather } from "./weather";
+
+interface WeatherJoinColumns {
+  w_observed_at?: string | null;
+  w_temperature_f?: number | null;
+  w_apparent_temperature_f?: number | null;
+  w_weather_code?: number | null;
+  w_is_day?: number | null;
+  w_relative_humidity?: number | null;
+  w_dew_point_f?: number | null;
+  w_wind_speed_mph?: number | null;
+  w_wind_gusts_mph?: number | null;
+  w_wind_direction_deg?: number | null;
+  w_cloud_cover?: number | null;
+  w_pressure_msl_hpa?: number | null;
+  w_visibility_mi?: number | null;
+  w_uv_index?: number | null;
+}
+
+const WEATHER_SELECT_COLUMNS = `
+  w.observed_at as w_observed_at,
+  w.temperature_f as w_temperature_f,
+  w.apparent_temperature_f as w_apparent_temperature_f,
+  w.weather_code as w_weather_code,
+  w.is_day as w_is_day,
+  w.relative_humidity as w_relative_humidity,
+  w.dew_point_f as w_dew_point_f,
+  w.wind_speed_mph as w_wind_speed_mph,
+  w.wind_gusts_mph as w_wind_gusts_mph,
+  w.wind_direction_deg as w_wind_direction_deg,
+  w.cloud_cover as w_cloud_cover,
+  w.pressure_msl_hpa as w_pressure_msl_hpa,
+  w.visibility_mi as w_visibility_mi,
+  w.uv_index as w_uv_index
+`;
+
+interface ClipRow extends WeatherJoinColumns {
   id: number;
   created_at: string;
   local_thumbnail_path: string;
@@ -33,6 +70,7 @@ export interface Clip {
   createdAt: string;
   thumbnailPath: string;
   identifications: Identification[];
+  weather?: Weather | null;
 }
 
 export interface DateGroup {
@@ -40,7 +78,7 @@ export interface DateGroup {
   clips: Clip[];
 }
 
-interface AudioIdentificationRow {
+interface AudioIdentificationRow extends WeatherJoinColumns {
   id: number;
   detected_at: string;
   species: string | null;
@@ -58,6 +96,7 @@ export interface AudioIdentification {
   confidence: number | null;
   audioPath: string | null;
   speciesImagePath: string | null;
+  weather?: Weather | null;
 }
 
 interface DailyImageRow {
@@ -126,6 +165,35 @@ const cacheRows = process.env.NODE_ENV !== "development";
 let clipsByDate: Map<string, Clip[]> | undefined;
 let audioByDate: Map<string, AudioIdentification[]> | undefined;
 
+function hasWeatherJoin(db: Database.Database, tableName: "clips" | "audio_identifications"): boolean {
+  const hasTable = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'weather'`)
+    .get();
+  if (!hasTable) return false;
+  const cols = db.pragma(`table_info(${tableName})`) as { name: string }[];
+  return cols.some((c) => c.name === "weather_id");
+}
+
+function rowToWeather(row: WeatherJoinColumns): Weather | null {
+  if (row.w_observed_at == null) return null;
+  return {
+    observedAt: row.w_observed_at,
+    temperatureF: row.w_temperature_f ?? null,
+    apparentTemperatureF: row.w_apparent_temperature_f ?? null,
+    weatherCode: row.w_weather_code ?? null,
+    isDay: row.w_is_day == null ? null : row.w_is_day === 1,
+    relativeHumidity: row.w_relative_humidity ?? null,
+    dewPointF: row.w_dew_point_f ?? null,
+    windSpeedMph: row.w_wind_speed_mph ?? null,
+    windGustsMph: row.w_wind_gusts_mph ?? null,
+    windDirectionDeg: row.w_wind_direction_deg ?? null,
+    cloudCover: row.w_cloud_cover ?? null,
+    pressureMslHpa: row.w_pressure_msl_hpa ?? null,
+    visibilityMi: row.w_visibility_mi ?? null,
+    uvIndex: row.w_uv_index ?? null,
+  };
+}
+
 function buildClips(rows: ClipRow[]): Clip[] {
   const clipMap = new Map<number, Clip>();
   const clipOrder: number[] = [];
@@ -137,6 +205,7 @@ function buildClips(rows: ClipRow[]): Clip[] {
         createdAt: row.created_at,
         thumbnailPath: row.local_thumbnail_path,
         identifications: [],
+        weather: rowToWeather(row),
       });
       clipOrder.push(row.id);
     }
@@ -178,17 +247,29 @@ export function getAvailableDates(): string[] {
 
 function loadClipsByDate(): Map<string, Clip[]> {
   const db = getDb();
+  const joinWeather = hasWeatherJoin(db, "clips");
 
   const rows = db
     .prepare(
-      `SELECT c.id, c.created_at, c.local_thumbnail_path, c.time_zone,
-              i.is_bird, i.species, i.gender, i.count, i.confidence, i.non_bird_species,
-              i.ai_model_id, i.ai_prompt_id, s.value as model
-       FROM clips c
-       LEFT JOIN identifications i ON c.id = i.clip_id
-       LEFT JOIN settings s ON i.ai_model_id = s.id
-       WHERE c.created_at >= ?
-       ORDER BY c.created_at DESC, i.id ASC`
+      joinWeather
+        ? `SELECT c.id, c.created_at, c.local_thumbnail_path, c.time_zone,
+                  i.is_bird, i.species, i.gender, i.count, i.confidence, i.non_bird_species,
+                  i.ai_model_id, i.ai_prompt_id, s.value as model,
+                  ${WEATHER_SELECT_COLUMNS}
+           FROM clips c
+           LEFT JOIN identifications i ON c.id = i.clip_id
+           LEFT JOIN settings s ON i.ai_model_id = s.id
+           LEFT JOIN weather w ON c.weather_id = w.id
+           WHERE c.created_at >= ?
+           ORDER BY c.created_at DESC, i.id ASC`
+        : `SELECT c.id, c.created_at, c.local_thumbnail_path, c.time_zone,
+                  i.is_bird, i.species, i.gender, i.count, i.confidence, i.non_bird_species,
+                  i.ai_model_id, i.ai_prompt_id, s.value as model
+           FROM clips c
+           LEFT JOIN identifications i ON c.id = i.clip_id
+           LEFT JOIN settings s ON i.ai_model_id = s.id
+           WHERE c.created_at >= ?
+           ORDER BY c.created_at DESC, i.id ASC`
     )
     .all(cutoffIso) as ClipRow[];
 
@@ -209,15 +290,25 @@ export function getClipsForDate(date: string): Clip[] {
 
 function loadAudioByDate(): Map<string, AudioIdentification[]> {
   const db = getDb();
+  const joinWeather = hasWeatherJoin(db, "audio_identifications");
 
   const rows = db
     .prepare(
-      `SELECT a.id, a.detected_at, a.species, a.scientific_name, a.confidence, a.local_audio_path,
-              s.local_path as species_image_path
-       FROM audio_identifications a
-       LEFT JOIN species_images s ON a.species_image_id = s.id
-       WHERE julianday(a.detected_at) >= julianday(?)
-       ORDER BY julianday(a.detected_at) DESC`
+      joinWeather
+        ? `SELECT a.id, a.detected_at, a.species, a.scientific_name, a.confidence, a.local_audio_path,
+                  s.local_path as species_image_path,
+                  ${WEATHER_SELECT_COLUMNS}
+           FROM audio_identifications a
+           LEFT JOIN species_images s ON a.species_image_id = s.id
+           LEFT JOIN weather w ON a.weather_id = w.id
+           WHERE julianday(a.detected_at) >= julianday(?)
+           ORDER BY julianday(a.detected_at) DESC`
+        : `SELECT a.id, a.detected_at, a.species, a.scientific_name, a.confidence, a.local_audio_path,
+                  s.local_path as species_image_path
+           FROM audio_identifications a
+           LEFT JOIN species_images s ON a.species_image_id = s.id
+           WHERE julianday(a.detected_at) >= julianday(?)
+           ORDER BY julianday(a.detected_at) DESC`
     )
     .all(cutoffIso) as AudioIdentificationRow[];
 
@@ -231,6 +322,7 @@ function loadAudioByDate(): Map<string, AudioIdentification[]> {
     confidence: r.confidence,
     audioPath: r.local_audio_path,
     speciesImagePath: r.species_image_path,
+    weather: rowToWeather(r),
   }));
   return groupByChicagoDate(identifications, (a) => a.detectedAt);
 }

@@ -47,6 +47,28 @@ describe('Storage facade', () => {
     getDailyImage: ['2026-01-01'],
     addDailyImage: [{ date: '2026-01-01', species: ['House Finch'], local_path: 'p.png' }],
     pruneDailyImagesBefore: ['2026-01-01'],
+    getWeatherByHour: ['2026-01-01T12:00:00Z'],
+    upsertWeatherBatch: [[{
+      observed_at: '2026-01-01T12:00:00Z',
+      temperature_f: 50,
+      apparent_temperature_f: 48,
+      weather_code: 0,
+      is_day: 1,
+      relative_humidity: 50,
+      dew_point_f: 32,
+      wind_speed_mph: 5,
+      wind_gusts_mph: 9,
+      wind_direction_deg: 180,
+      cloud_cover: 10,
+      pressure_msl_hpa: 1013,
+      visibility_mi: 10,
+      uv_index: 2,
+    }]],
+    getClipsMissingWeather: ['2026-01-01T00:00:00.000Z'],
+    setClipWeather: [1, 2],
+    getAudioIdentificationsMissingWeather: ['2026-01-01T00:00:00.000Z'],
+    setAudioIdentificationWeather: [1, 2],
+    pruneWeatherBefore: ['2026-01-01T00:00:00.000Z'],
   };
 
   it('has delegation test arguments for every facade method', () => {

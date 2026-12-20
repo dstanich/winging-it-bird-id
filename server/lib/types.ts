@@ -31,6 +31,7 @@ export interface Clip {
   time_zone?: string | null;
   localThumbnailPath?: string | null;
   localVideoPath?: string | null;
+  weather_id?: number | null;
   /** Set by processClips(); a single object is stored as a one-element array. */
   birdIdentification?: BirdIdentification | BirdIdentification[] | null;
 }
@@ -68,6 +69,7 @@ export interface AudioIdentificationInput {
   end_time?: string | null;
   local_audio_path?: string | null;
   species_image_id?: number | null;
+  weather_id?: number | null;
   created_at?: string | null;
 }
 
@@ -114,6 +116,31 @@ export interface BirdSpecies {
   audio: string[];
 }
 
+export interface WeatherInput {
+  /** UTC hour ISO string, e.g. 2026-12-19T22:00:00Z. */
+  observed_at: string;
+  temperature_f: number | null;
+  apparent_temperature_f: number | null;
+  weather_code: number | null;
+  /** 1 for daylight, 0 for night. */
+  is_day: number | null;
+  relative_humidity: number | null;
+  dew_point_f: number | null;
+  wind_speed_mph: number | null;
+  wind_gusts_mph: number | null;
+  wind_direction_deg: number | null;
+  cloud_cover: number | null;
+  pressure_msl_hpa: number | null;
+  visibility_mi: number | null;
+  uv_index: number | null;
+  created_at?: string | null;
+}
+
+export interface WeatherRow extends WeatherInput {
+  id: number;
+  created_at: string | null;
+}
+
 /**
  * Operations every storage provider implements. The Storage facade delegates
  * each one to its provider, so a method added here must be added to both.
@@ -139,4 +166,11 @@ export interface StorageProvider {
   getDailyImage(date: string): DailyImageRow | null;
   addDailyImage(image: DailyImageInput): number;
   pruneDailyImagesBefore(cutoffDate: string): { dailyImagesDeleted: number };
+  getWeatherByHour(observedAtIso: string): WeatherRow | null;
+  upsertWeatherBatch(records: WeatherInput[]): void;
+  getClipsMissingWeather(sinceIso: string): { id: number; created_at: string }[];
+  setClipWeather(clipId: number, weatherId: number): void;
+  getAudioIdentificationsMissingWeather(sinceIso: string): { id: number; detected_at: string }[];
+  setAudioIdentificationWeather(id: number, weatherId: number): void;
+  pruneWeatherBefore(cutoffIso: string): { weatherDeleted: number };
 }

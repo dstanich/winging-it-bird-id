@@ -54,7 +54,7 @@ describe('SQLiteStorage', () => {
         .all() as Row[])
         .map(r => r.name);
       expect(tables).toEqual(expect.arrayContaining([
-        'clips', 'identifications', 'settings', 'species_images', 'audio_identifications', 'daily_images',
+        'clips', 'identifications', 'settings', 'species_images', 'audio_identifications', 'daily_images', 'weather',
       ]));
     });
 
@@ -315,6 +315,7 @@ describe('SQLiteStorage', () => {
         media: 'Feeder_00_20250704130000.mp4',
         time_zone: 'America/Chicago',
         local_thumbnail_path: 'downloads/2025/7/4/1751652000.jpg',
+        weather_id: null,
       }]);
     });
 
@@ -478,6 +479,7 @@ describe('SQLiteStorage', () => {
         end_time: '2026-07-04T13:00:03-05:00',
         local_audio_path: 'downloads/2026/7/4/audio-42.wav',
         species_image_id: Number(imageId),
+        weather_id: null,
         created_at: '2026-07-04T18:01:00.000Z',
       }]);
     });
@@ -646,6 +648,124 @@ describe('SQLiteStorage', () => {
         addAudio(1, null, '2026-07-04T10:00:00-05:00');
         expect(storage.getBirdSpeciesBetween(START, END)).toEqual({ video: [], audio: [] });
       });
+    });
+  });
+
+  describe('weather', () => {
+    const sampleWeather = (observed_at: string, overrides = {}) => ({
+      observed_at,
+      temperature_f: 62.5,
+      apparent_temperature_f: 60.1,
+      weather_code: 2,
+      is_day: 1,
+      relative_humidity: 54,
+      dew_point_f: 45.8,
+      wind_speed_mph: 7.2,
+      wind_gusts_mph: 12.4,
+      wind_direction_deg: 225,
+      cloud_cover: 40,
+      pressure_msl_hpa: 1016.2,
+      visibility_mi: 10,
+      uv_index: 3.5,
+      ...overrides,
+    });
+
+    it('migrates pre-existing clips and audio_identifications tables lacking weather_id', () => {
+      fs.mkdirSync(dataDir, { recursive: true });
+      const db = new Database(path.join(dataDir, 'bird-data.db'));
+      db.exec(`
+        CREATE TABLE clips (id INTEGER PRIMARY KEY, created_at TEXT, local_thumbnail_path TEXT);
+        CREATE TABLE audio_identifications (id INTEGER PRIMARY KEY AUTOINCREMENT, birdnet_detection_id INTEGER NOT NULL UNIQUE, scientific_name TEXT, detected_at TEXT);
+        INSERT INTO clips (id, created_at) VALUES (1, '2026-07-04T14:00:00.000Z');
+        INSERT INTO audio_identifications (birdnet_detection_id, scientific_name, detected_at) VALUES (10, 'Turdus migratorius', '2026-07-04T09:00:00-05:00');
+      `);
+      db.close();
+
+      openStorage();
+      const clipCols = (storage.db.pragma('table_info(clips)') as Row[]).map(c => c.name);
+      const audioCols = (storage.db.pragma('table_info(audio_identifications)') as Row[]).map(c => c.name);
+      expect(clipCols).toContain('weather_id');
+      expect(audioCols).toContain('weather_id');
+      expect(storage.getClipsMissingWeather('2026-07-01T00:00:00.000Z')).toEqual([
+        { id: 1, created_at: '2026-07-04T14:00:00.000Z' },
+      ]);
+      expect(storage.getAudioIdentificationsMissingWeather('2026-07-01T00:00:00.000Z')).toEqual([
+        { id: 1, detected_at: '2026-07-04T09:00:00-05:00' },
+      ]);
+    });
+
+    it('upserts weather batches ignoring duplicate observed_at and retrieves by hour', () => {
+      openStorage();
+      expect(storage.getWeatherByHour('2026-07-04T14:00:00Z')).toBeNull();
+
+      storage.upsertWeatherBatch([
+        sampleWeather('2026-07-04T14:00:00Z', { temperature_f: 70 }),
+        sampleWeather('2026-07-04T15:00:00Z', { temperature_f: 72, wind_speed_mph: 0, uv_index: 0 }),
+      ]);
+      // Duplicate observed_at should not overwrite the first row
+      storage.upsertWeatherBatch([
+        sampleWeather('2026-07-04T14:00:00Z', { temperature_f: 99 }),
+      ]);
+
+      expect(storage.getWeatherByHour('2026-07-04T14:00:00Z')).toMatchObject({
+        observed_at: '2026-07-04T14:00:00Z',
+        temperature_f: 70,
+        weather_code: 2,
+      });
+      expect(storage.getWeatherByHour('2026-07-04T15:00:00Z')).toMatchObject({
+        temperature_f: 72,
+        wind_speed_mph: 0,
+        uv_index: 0,
+      });
+    });
+
+    it('links weather to clips and audio identifications and filters missing rows by instant', () => {
+      openStorage();
+      storage.upsertWeatherBatch([sampleWeather('2026-07-04T18:00:00Z')]);
+      const weatherId = storage.getWeatherByHour('2026-07-04T18:00:00Z')!.id;
+
+      storage.addClip({ id: 1, created_at: '2026-07-04T18:10:00.000Z', weather_id: weatherId });
+      storage.addClip({ id: 2, created_at: '2026-07-04T18:20:00.000Z' });
+      storage.addClip({ id: 3, created_at: '2026-06-01T12:00:00.000Z' });
+
+      storage.addAudioIdentification({ birdnet_detection_id: 1, detected_at: '2026-07-04T13:10:00-05:00', weather_id: weatherId });
+      storage.addAudioIdentification({ birdnet_detection_id: 2, detected_at: '2026-07-04T13:20:00-05:00' }); // 18:20Z
+      storage.addAudioIdentification({ birdnet_detection_id: 3, detected_at: '2026-07-04T11:30:00-05:00' }); // 16:30Z
+
+      expect(storage.getClipsMissingWeather('2026-07-04T17:00:00.000Z')).toEqual([
+        { id: 2, created_at: '2026-07-04T18:20:00.000Z' },
+      ]);
+      const missingAudio = storage.getAudioIdentificationsMissingWeather('2026-07-04T17:00:00.000Z');
+      expect(missingAudio).toHaveLength(1);
+      expect(missingAudio[0].detected_at).toBe('2026-07-04T13:20:00-05:00');
+
+      storage.setClipWeather(2, weatherId);
+      storage.setAudioIdentificationWeather(missingAudio[0].id, weatherId);
+
+      expect(storage.getClipsMissingWeather('2026-07-04T17:00:00.000Z')).toEqual([]);
+      expect(storage.getAudioIdentificationsMissingWeather('2026-07-04T17:00:00.000Z')).toEqual([]);
+    });
+
+    it('pruneWeatherBefore deletes unreferenced old rows while preserving referenced rows near the cutoff', () => {
+      openStorage();
+      storage.upsertWeatherBatch([
+        sampleWeather('2026-07-01T10:00:00Z'), // old + unreferenced -> delete
+        sampleWeather('2026-07-01T11:00:00Z'), // old + referenced by clip -> preserve
+        sampleWeather('2026-07-01T12:00:00Z'), // old + referenced by audio -> preserve
+        sampleWeather('2026-07-02T00:00:00Z'), // at cutoff -> preserve
+      ]);
+
+      const clipRefId = storage.getWeatherByHour('2026-07-01T11:00:00Z')!.id;
+      const audioRefId = storage.getWeatherByHour('2026-07-01T12:00:00Z')!.id;
+      storage.addClip({ id: 1, created_at: '2026-07-02T00:10:00.000Z', weather_id: clipRefId });
+      storage.addAudioIdentification({ birdnet_detection_id: 1, detected_at: '2026-07-02T00:10:00.000Z', weather_id: audioRefId });
+
+      const result = storage.pruneWeatherBefore('2026-07-02T00:00:00.000Z');
+      expect(result).toEqual({ weatherDeleted: 1 });
+      expect(storage.getWeatherByHour('2026-07-01T10:00:00Z')).toBeNull();
+      expect(storage.getWeatherByHour('2026-07-01T11:00:00Z')).not.toBeNull();
+      expect(storage.getWeatherByHour('2026-07-01T12:00:00Z')).not.toBeNull();
+      expect(storage.getWeatherByHour('2026-07-02T00:00:00Z')).not.toBeNull();
     });
   });
 });
