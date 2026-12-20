@@ -40,6 +40,11 @@ export async function pruneOldData(storage: Storage, downloadDir: string | undef
         console.log(`Pruned ${audioIdentificationsDeleted} audio identification(s) older than ${cutoffIso}`);
     }
 
+    const { weatherDeleted } = storage.pruneWeatherBefore(cutoffIso);
+    if (weatherDeleted > 0) {
+        console.log(`Pruned ${weatherDeleted} weather record(s) older than ${cutoffIso}`);
+    }
+
     // Matches the day-directory pruning below: the cutoff day itself is kept.
     const cutoffDate = localDateString(new Date(cutoffMs));
     const { dailyImagesDeleted } = storage.pruneDailyImagesBefore(cutoffDate);

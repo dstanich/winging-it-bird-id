@@ -11,11 +11,12 @@ const makeTempDir = useTempDirs();
 const NOW = new Date(2026, 6, 15, 12, 0, 0);
 const RETENTION_DAYS = 10;
 
-const fakeStorage = ({ clipsDeleted = 0, identificationsDeleted = 0, audioIdentificationsDeleted = 0, dailyImagesDeleted = 0 } = {}) => {
+const fakeStorage = ({ clipsDeleted = 0, identificationsDeleted = 0, audioIdentificationsDeleted = 0, dailyImagesDeleted = 0, weatherDeleted = 0 } = {}) => {
   const storage = {
     pruneClipsBefore: vi.fn().mockReturnValue({ clipsDeleted, identificationsDeleted }),
     pruneAudioIdentificationsBefore: vi.fn().mockReturnValue({ audioIdentificationsDeleted }),
     pruneDailyImagesBefore: vi.fn().mockReturnValue({ dailyImagesDeleted }),
+    pruneWeatherBefore: vi.fn().mockReturnValue({ weatherDeleted }),
   };
   return storage as typeof storage & Storage;
 };
@@ -50,6 +51,7 @@ describe('pruneOldData', () => {
     const expectedCutoff = new Date(NOW.getTime() - RETENTION_DAYS * 86_400_000).toISOString();
     expect(storage.pruneClipsBefore).toHaveBeenCalledExactlyOnceWith(expectedCutoff);
     expect(storage.pruneAudioIdentificationsBefore).toHaveBeenCalledExactlyOnceWith(expectedCutoff);
+    expect(storage.pruneWeatherBefore).toHaveBeenCalledExactlyOnceWith(expectedCutoff);
   });
 
   it('prunes daily images dated before the cutoff day, keeping the cutoff day', async () => {
@@ -63,9 +65,10 @@ describe('pruneOldData', () => {
     await pruneOldData(fakeStorage(), downloadDir, RETENTION_DAYS);
     expect(console.log).not.toHaveBeenCalled();
 
-    await pruneOldData(fakeStorage({ clipsDeleted: 2, identificationsDeleted: 3, audioIdentificationsDeleted: 4, dailyImagesDeleted: 5 }), downloadDir, RETENTION_DAYS);
+    await pruneOldData(fakeStorage({ clipsDeleted: 2, identificationsDeleted: 3, audioIdentificationsDeleted: 4, dailyImagesDeleted: 5, weatherDeleted: 6 }), downloadDir, RETENTION_DAYS);
     expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/^Pruned 2 clip\(s\) and 3 identification\(s\)/));
     expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/^Pruned 4 audio identification\(s\)/));
+    expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/^Pruned 6 weather record\(s\)/));
     expect(console.log).toHaveBeenCalledWith('Pruned 5 daily image(s) before 2026-07-05');
   });
 

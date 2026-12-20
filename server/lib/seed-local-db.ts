@@ -15,8 +15,9 @@ import {
   pickRandom,
   reolinkTimestamp,
 } from './seed-local-uploads.ts';
+import { roundToNearestUtcHour } from './weather-provider.ts';
 import type { Storage } from './storage.ts';
-import type { BirdIdentification } from './types.ts';
+import type { BirdIdentification, WeatherInput } from './types.ts';
 
 const AUDIO_EXTENSIONS = new Set(['wav']);
 
@@ -57,6 +58,66 @@ const AUDIO_SPECIES_MAP: Record<string, AudioSpeciesInfo> = {
   finch: { species: 'House Finch', scientificName: 'Haemorhous mexicanus', speciesCode: 'houfin' },
   mourningdove: { species: 'Mourning Dove', scientificName: 'Zenaida macroura', speciesCode: 'moudov' },
 };
+
+type WeatherPreset = Omit<WeatherInput, 'observed_at' | 'created_at'>;
+
+/** Sample weather presets covering clear, partly cloudy, cloudy, fog, drizzle, rain, snow, thunderstorm, day and night. */
+const WEATHER_PRESETS: WeatherPreset[] = [
+  // Sunny / clear day
+  {
+    temperature_f: 68.4, apparent_temperature_f: 67.1, weather_code: 0, is_day: 1,
+    relative_humidity: 44, dew_point_f: 45.2, wind_speed_mph: 6.2, wind_gusts_mph: 11.4,
+    wind_direction_deg: 225, cloud_cover: 8, pressure_msl_hpa: 1018.4, visibility_mi: 10, uv_index: 5.4,
+  },
+  // Partly cloudy day
+  {
+    temperature_f: 54.2, apparent_temperature_f: 51.0, weather_code: 2, is_day: 1,
+    relative_humidity: 58, dew_point_f: 39.8, wind_speed_mph: 9.8, wind_gusts_mph: 16.5,
+    wind_direction_deg: 310, cloud_cover: 48, pressure_msl_hpa: 1014.1, visibility_mi: 10, uv_index: 3.1,
+  },
+  // Overcast
+  {
+    temperature_f: 47.6, apparent_temperature_f: 43.2, weather_code: 3, is_day: 1,
+    relative_humidity: 72, dew_point_f: 39.0, wind_speed_mph: 8.1, wind_gusts_mph: 14.0,
+    wind_direction_deg: 95, cloud_cover: 96, pressure_msl_hpa: 1010.6, visibility_mi: 8.5, uv_index: 1.4,
+  },
+  // Foggy morning
+  {
+    temperature_f: 42.1, apparent_temperature_f: 41.5, weather_code: 45, is_day: 1,
+    relative_humidity: 96, dew_point_f: 41.0, wind_speed_mph: 0, wind_gusts_mph: 2.1,
+    wind_direction_deg: 180, cloud_cover: 100, pressure_msl_hpa: 1016.2, visibility_mi: 0.8, uv_index: 0.6,
+  },
+  // Light rain
+  {
+    temperature_f: 51.8, apparent_temperature_f: 48.0, weather_code: 61, is_day: 1,
+    relative_humidity: 88, dew_point_f: 48.3, wind_speed_mph: 12.4, wind_gusts_mph: 22.1,
+    wind_direction_deg: 155, cloud_cover: 98, pressure_msl_hpa: 1006.8, visibility_mi: 4.2, uv_index: 0.9,
+  },
+  // Snow
+  {
+    temperature_f: 26.5, apparent_temperature_f: 17.8, weather_code: 73, is_day: 1,
+    relative_humidity: 84, dew_point_f: 22.4, wind_speed_mph: 11.2, wind_gusts_mph: 19.6,
+    wind_direction_deg: 350, cloud_cover: 100, pressure_msl_hpa: 1019.7, visibility_mi: 1.8, uv_index: 0.5,
+  },
+  // Thunderstorm
+  {
+    temperature_f: 74.0, apparent_temperature_f: 78.6, weather_code: 95, is_day: 1,
+    relative_humidity: 86, dew_point_f: 69.5, wind_speed_mph: 16.5, wind_gusts_mph: 31.2,
+    wind_direction_deg: 210, cloud_cover: 100, pressure_msl_hpa: 1002.4, visibility_mi: 3.0, uv_index: 1.2,
+  },
+  // Clear night / early dawn
+  {
+    temperature_f: 38.9, apparent_temperature_f: 35.1, weather_code: 0, is_day: 0,
+    relative_humidity: 66, dew_point_f: 28.5, wind_speed_mph: 4.5, wind_gusts_mph: 7.2,
+    wind_direction_deg: 270, cloud_cover: 5, pressure_msl_hpa: 1021.3, visibility_mi: 10, uv_index: 0,
+  },
+  // Partly cloudy night
+  {
+    temperature_f: 44.3, apparent_temperature_f: 41.2, weather_code: 2, is_day: 0,
+    relative_humidity: 70, dew_point_f: 35.2, wind_speed_mph: 5.8, wind_gusts_mph: 9.4,
+    wind_direction_deg: 40, cloud_cover: 42, pressure_msl_hpa: 1015.8, visibility_mi: 10, uv_index: 0,
+  },
+];
 
 export interface SeedLocalDbOptions {
   imageDir: string;
@@ -245,6 +306,25 @@ export function seedLocalDb(
     }
     const shuffledClips = pickRandom(picks, picks.length, random);
 
+    const dayWeatherIds = new Map<string, number>();
+    let presetOffset = i * 3;
+    const ensureWeatherForTimestamp = (iso: string): number => {
+      const observedAt = roundToNearestUtcHour(iso);
+      const cached = dayWeatherIds.get(observedAt);
+      if (cached !== undefined) return cached;
+      const existing = storage.getWeatherByHour(observedAt);
+      if (existing) {
+        dayWeatherIds.set(observedAt, existing.id);
+        return existing.id;
+      }
+      const preset = WEATHER_PRESETS[presetOffset % WEATHER_PRESETS.length];
+      presetOffset++;
+      storage.upsertWeatherBatch([{ observed_at: observedAt, ...preset }]);
+      const row = storage.getWeatherByHour(observedAt)!;
+      dayWeatherIds.set(observedAt, row.id);
+      return row.id;
+    };
+
     const dayVideoSpecies: string[] = [];
     for (let j = 0; j < shuffledClips.length; j++) {
       const { imagePath } = shuffledClips[j];
@@ -258,10 +338,13 @@ export function seedLocalDb(
         dayVideoSpecies.push(identification.species);
       }
 
+      const clipIso = clipTime.toISOString();
+      const weatherId = ensureWeatherForTimestamp(clipIso);
+
       storage.addClip({
         id,
-        created_at: clipTime.toISOString(),
-        updated_at: clipTime.toISOString(),
+        created_at: clipIso,
+        updated_at: clipIso,
         device_name: cameraName,
         network_name: 'Reolink FTP',
         type: 'recording',
@@ -270,6 +353,7 @@ export function seedLocalDb(
         media: `${cameraName}_00_${reolinkTimestamp(clipTime)}.mp4`,
         time_zone: 'America/Chicago',
         localThumbnailPath: thumbnailPath,
+        weather_id: weatherId,
         birdIdentification: {
           ...identification,
           ai_model_id: model?.id,
@@ -312,6 +396,9 @@ export function seedLocalDb(
         }
       }
 
+      const detectedIso = detectedAt.toISOString();
+      const weatherId = ensureWeatherForTimestamp(detectedIso);
+
       storage.addAudioIdentification({
         birdnet_detection_id: detectionId,
         species: info.species,
@@ -320,11 +407,12 @@ export function seedLocalDb(
         confidence: randomConfidence(0.75, 0.99, random),
         verified: 'unverified',
         source: 'Seed BirdNET-Go',
-        detected_at: detectedAt.toISOString(),
-        begin_time: detectedAt.toISOString(),
+        detected_at: detectedIso,
+        begin_time: detectedIso,
         end_time: new Date(detectedAt.getTime() + 3000).toISOString(),
         local_audio_path: localAudioPath,
         species_image_id: speciesImageId,
+        weather_id: weatherId,
       });
     }
 

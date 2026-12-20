@@ -12,6 +12,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Storage } from '../lib/storage.ts';
+import { roundToNearestUtcHour } from '../lib/weather-provider.ts';
 import type { BirdIdentification } from '../lib/types.ts';
 
 const dataDir = process.env.DATA_DIR;
@@ -45,6 +46,24 @@ days.forEach((day, i) => {
   const birdTime = day;
   const nonBirdTime = new Date(day.getTime() + 15 * 60 * 1000);
   const ymd = `${day.getUTCFullYear()}/${day.getUTCMonth() + 1}/${day.getUTCDate()}`;
+  const weatherHour = roundToNearestUtcHour(birdTime.toISOString());
+  storage.upsertWeatherBatch([{
+    observed_at: weatherHour,
+    temperature_f: i === 0 ? 58.4 : 41.2,
+    apparent_temperature_f: i === 0 ? 56.8 : 36.5,
+    weather_code: i === 0 ? 2 : 61,
+    is_day: 1,
+    relative_humidity: i === 0 ? 55 : 86,
+    dew_point_f: i === 0 ? 42.1 : 37.3,
+    wind_speed_mph: i === 0 ? 7.4 : 11.8,
+    wind_gusts_mph: i === 0 ? 13.2 : 20.5,
+    wind_direction_deg: i === 0 ? 240 : 120,
+    cloud_cover: i === 0 ? 45 : 95,
+    pressure_msl_hpa: i === 0 ? 1016.5 : 1007.2,
+    visibility_mi: i === 0 ? 10 : 4.5,
+    uv_index: i === 0 ? 3.8 : 1.1,
+  }]);
+  const weatherId = storage.getWeatherByHour(weatherHour)?.id ?? null;
 
   const clips: [Date, BirdIdentification][] = [
     [birdTime, { is_bird: true, species: 'northern cardinal', gender: 'male', count: 1, confidence: 0.92 }],
@@ -63,6 +82,7 @@ days.forEach((day, i) => {
       media: `CI_00_${id}.mp4`,
       time_zone: 'America/Chicago',
       localThumbnailPath: `downloads/${ymd}/${id}.jpg`,
+      weather_id: weatherId,
       birdIdentification: { ...identification, ai_model_id: model?.id, ai_prompt_id: prompt?.id },
     });
   }
@@ -77,6 +97,7 @@ days.forEach((day, i) => {
     source: 'ci',
     detected_at: detectedAt.toISOString(),
     local_audio_path: `downloads/${ymd}/audio-${1000 + i}.wav`,
+    weather_id: weatherId,
   });
 });
 
