@@ -26,10 +26,11 @@ Hobby project that runs a local FTP server for a Reolink camera (pointed at a bi
 │   │   ├── ffmpeg-path.ts         # FFMPEG_PATH: the ffmpeg-static binary path, typed as a string (works around its mismatched types)
 │   │   ├── seed-local-db.ts       # Local offline testing: seeds SQLite DB + downloads/ from test-birds/ across multiple days
 │   │   ├── seed-local-uploads.ts  # Local testing: turns test-birds/images photos into Reolink-named videos in UPLOAD_DIR
-│   │   ├── retention.ts           # Prunes clips/identifications/audio identifications/daily images/download dirs older than RETENTION_DAYS
+│   │   ├── retention.ts           # Prunes clips/identifications/audio identifications/unreferenced weather/daily images/download dirs older than RETENTION_DAYS
 │   │   ├── storage.ts             # Storage facade, implements StorageProvider
 │   │   ├── sqlite-storage.ts      # SQLite implementation (implements StorageProvider): schema, seeding, migrations, queries
-│   │   └── types.ts               # Shared types: DB row shapes, Clip/DiscoveredClip, BirdIdentification, StorageProvider interface
+│   │   ├── types.ts               # Shared types: DB row shapes, Clip/DiscoveredClip, BirdIdentification, WeatherRow/WeatherInput, StorageProvider interface
+│   │   └── weather-provider.ts    # Open-Meteo hourly historical weather lookup, SQLite caching, and batched backfill (optional)
 │   ├── scripts/seed-local-db.ts   # CLI for lib/seed-local-db.ts (npm run seed:local-db)
 │   ├── scripts/seed-local-uploads.ts  # CLI for lib/seed-local-uploads.ts (npm run seed:local-uploads)
 │   ├── scripts/seed-ci-db.ts      # CI: creates DATA_DIR/bird-data.db with the real schema + fake rows so the client can build
@@ -50,17 +51,20 @@ Hobby project that runs a local FTP server for a Reolink camera (pointed at a bi
 │   │   ├── settings/page.tsx      # Two cards: active identification model/prompt and daily image model/prompt
 │   │   └── [date]/
 │   │       ├── page.tsx           # Date detail: summary (video + audio stats + daily AI image / PENDING placeholder) + combined feed
-│   │       └── clip-grid.tsx      # Client component: merged video/audio feed, unified filter/sort toolbar, active filter pills, image lightbox
+│   │       └── clip-grid.tsx      # Client component: merged video/audio feed, unified filter/sort toolbar, active filter pills, image lightbox, weather badges + modal
 │   ├── components/                # Shared across routes
 │   │   ├── lightbox.tsx           # Client components: Lightbox image modal (portaled to <body>) + ZoomableImage (image that opens itself) + LightboxLink (inline link-styled text that opens an image)
+│   │   ├── weather-icon.tsx       # Custom inline SVG weather icons for WMO weather conditions (day/night, light/dark)
+│   │   ├── weather-modal.tsx      # Client component: portaled modal showing full hourly weather metrics and Open-Meteo attribution
 │   │   ├── site-header.tsx        # Server component: sticky site-wide header bar (logo + title → home, GitHub icon), rendered by layout.tsx
 │   │   ├── date-card-grid.tsx     # Server component: responsive date cards (daily image or placeholder + clip/species/song stats), used by / and /all-dates
 │   │   └── daily-image-placeholder.tsx  # Dashed PENDING / "No birds identified" placeholder; caller sets the size
 │   ├── lib/
 │   │   ├── db.ts                  # SQLite queries (build-time only)
 │   │   ├── links.ts               # pageHref(): internal link helper for S3-compatible URLs
-│   │   └── species.ts             # isUnknownSpecies()/isKnownSpecies()/toTitleCase(): browser-safe, shared by db.ts and clip-grid.tsx
-│   ├── test/                      # Vitest suite: db, links, species, clip-grid, lightbox tests, plus setup.ts + helpers.ts
+│   │   ├── species.ts             # isUnknownSpecies()/isKnownSpecies()/toTitleCase(): browser-safe, shared by db.ts and clip-grid.tsx
+│   │   └── weather.ts             # Weather type, WMO code descriptions, and display formatters: browser-safe, shared by db.ts and UI components
+│   ├── test/                      # Vitest suite: db, links, species, weather, clip-grid, lightbox tests, plus setup.ts + helpers.ts
 │   ├── vitest.config.mts
 │   ├── public/
 │   │   ├── images/                # Logo, favicons, GitHub mark, feeder photo
@@ -147,11 +151,13 @@ The server and client each have a Vitest suite (`server/test/`, `client/test/`);
 
 ## Database Schema
 
-**clips** — `id` (PK, Unix seconds of recording time), `created_at`, `updated_at`, `device_name`, `network_name` (`'Reolink FTP'`), `type` (`'recording'`), `source` (`'ftp'`), `thumbnail`, `media` (original filename), `time_zone`, `local_thumbnail_path`. Index on `created_at`.
+**weather** — `id` (autoincrement PK), `observed_at` (unique UTC hour ISO `YYYY-MM-DDTHH:00:00Z`), `temperature_f`, `apparent_temperature_f`, `weather_code` (WMO code), `is_day` (`0`/`1`), `relative_humidity`, `dew_point_f`, `wind_speed_mph`, `wind_gusts_mph`, `wind_direction_deg`, `cloud_cover`, `pressure_msl_hpa`, `visibility_mi`, `uv_index`, `created_at`. Cached hourly Open-Meteo records shared by clips and audio detections rounded to the nearest UTC hour.
+
+**clips** — `id` (PK, Unix seconds of recording time), `created_at`, `updated_at`, `device_name`, `network_name` (`'Reolink FTP'`), `type` (`'recording'`), `source` (`'ftp'`), `thumbnail`, `media` (original filename), `time_zone`, `local_thumbnail_path`, `weather_id` (FK → weather). Index on `created_at`.
 
 **identifications** — `id` (autoincrement PK), `clip_id` (FK → clips), `is_bird` (true only when a bird species was named), `species` (lowercase common name), `gender`, `count`, `confidence`, `non_bird_species`, `ai_model_id` (FK → settings), `ai_prompt_id` (FK → settings). Index on `species`.
 
-**audio_identifications** — `id` (autoincrement PK), `birdnet_detection_id` (unique, BirdNET-Go's own detection ID — dedupe/sync cursor key), `species`, `scientific_name`, `species_code`, `confidence`, `verified`, `source`, `detected_at`, `begin_time`, `end_time`, `local_audio_path`, `species_image_id` (FK → species_images), `created_at`. Indexes on `scientific_name`, `detected_at`. Not linked to `clips`.
+**audio_identifications** — `id` (autoincrement PK), `birdnet_detection_id` (unique, BirdNET-Go's own detection ID — dedupe/sync cursor key), `species`, `scientific_name`, `species_code`, `confidence`, `verified`, `source`, `detected_at`, `begin_time`, `end_time`, `local_audio_path`, `species_image_id` (FK → species_images), `weather_id` (FK → weather), `created_at`. Indexes on `scientific_name`, `detected_at`. Not linked to `clips`.
 
 **species_images** — `id` (autoincrement PK), `scientific_name` (unique — reuse key), `common_name`, `local_path`, `created_at`. One clipart image per species, fetched from BirdNET-Go once and referenced by every matching `audio_identifications` row.
 
