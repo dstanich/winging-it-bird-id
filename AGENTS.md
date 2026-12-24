@@ -59,7 +59,7 @@ Hobby project that runs a local FTP server for a Reolink camera (pointed at a bi
 │   │   ├── site-header.tsx        # Server component: sticky site-wide header bar (logo + title → home, GitHub icon), rendered by layout.tsx
 │   │   ├── date-card-grid.tsx     # Server component: responsive date cards (daily image or placeholder + clip/species/song stats), used by / and /all-dates
 │   │   ├── daily-image-placeholder.tsx  # Dashed PENDING / "No birds identified" placeholder; caller sets the size
-│   │   └── daily-weather-strip.tsx # Server component: compact horizontal daily weather bar on /[date]/
+│   │   └── daily-weather-strip.tsx # Client component: compact horizontal daily weather bar on /[date]/ (collapsible on tablet/mobile)
 │   ├── lib/
 │   │   ├── db.ts                  # SQLite queries (build-time only)
 │   │   ├── links.ts               # pageHref(): internal link helper for S3-compatible URLs
@@ -148,7 +148,7 @@ The server and client each have a Vitest suite (`server/test/`, `client/test/`);
 - `.github/workflows/ci.yml` runs on Node 24 (matching the Docker images and `.nvmrc`) on every PR to `main` and push to `main`, with no path filters (so its jobs can be required checks): `server` (`npm ci`, `npm run typecheck`, `npm test`), `client` (`npm ci`, `npm run lint`, `npm test`, then `npm run build`), and `publish-script` (`npm ci` + `node --check index.js`).
 - The client build needs `client/data/bird-data.db` (symlink → `server/data`), which CI doesn't have, so the `client` job runs `DATA_DIR=data node scripts/seed-ci-db.ts` in `server/` first. It creates the DB through `Storage` (so the schema is the real one) and adds two recent days of clips, audio detections, and one `daily_images` row, so `[date]` has static params to export. It refuses to run without `DATA_DIR` or when the DB already exists. If a schema change breaks the client build, update this script alongside `client/test/helpers.ts`.
 - `.github/workflows/docker.yml` builds `server/` and `client/` images with Buildx (GHA cache, never pushed), only when `server/**`, `client/**`, `docker-compose.yml`, or the workflow itself change — so it's not meant to be a required check.
-- Keep both green: anything that breaks `npm test`, `npm run lint`, or `npm run build` fails the PR. ESLint turns off `@next/next/no-html-link-for-pages` because plain `<a>` links are deliberate (static export).
+- Keep both green: anything that breaks `npm test`, `npm run lint`, or `npm run build` fails the PR. ESLint turns off `@next/next/no-html-link-for-pages` and `@next/next/no-img-element` because plain `<a>` and `<img>` tags are deliberate (static export).
 
 ## Database Schema
 
