@@ -99,6 +99,26 @@ days.forEach((day, i) => {
     local_audio_path: `downloads/${ymd}/audio-${1000 + i}.wav`,
     weather_id: weatherId,
   });
+
+  const localDate = day.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+  storage.upsertDailyWeatherBatch([{
+    date: localDate,
+    weather_code: i === 0 ? 2 : 61,
+    temperature_max_f: i === 0 ? 63.4 : 46.8,
+    temperature_min_f: i === 0 ? 45.1 : 35.2,
+    apparent_temperature_max_f: i === 0 ? 61.8 : 42.0,
+    apparent_temperature_min_f: i === 0 ? 42.5 : 30.4,
+    precipitation_sum_in: i === 0 ? 0 : 0.38,
+    precipitation_hours: i === 0 ? 0 : 4,
+    snowfall_sum_in: 0,
+    wind_speed_max_mph: i === 0 ? 10.2 : 14.9,
+    wind_gusts_max_mph: i === 0 ? 16.5 : 24.3,
+    wind_direction_dominant_deg: i === 0 ? 240 : 120,
+    sunrise: `${localDate}T07:12`,
+    sunset: `${localDate}T16:30`,
+    daylight_duration_s: 33480,
+    uv_index_max: i === 0 ? 3.8 : 1.1,
+  }]);
 });
 
 // First day has a "no birds" daily image row; the second has none (PENDING)
