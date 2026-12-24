@@ -110,6 +110,27 @@ const SCHEMA = `
     ai_prompt_id INTEGER REFERENCES settings(id),
     created_at TEXT
   );
+  CREATE TABLE daily_weather (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL UNIQUE,
+    weather_code INTEGER,
+    temperature_max_f REAL,
+    temperature_min_f REAL,
+    apparent_temperature_max_f REAL,
+    apparent_temperature_min_f REAL,
+    precipitation_sum_in REAL,
+    precipitation_hours REAL,
+    snowfall_sum_in REAL,
+    wind_speed_max_mph REAL,
+    wind_gusts_max_mph REAL,
+    wind_direction_dominant_deg REAL,
+    sunrise TEXT,
+    sunset TEXT,
+    daylight_duration_s REAL,
+    uv_index_max REAL,
+    created_at TEXT,
+    updated_at TEXT
+  );
 `;
 
 export interface WeatherInput {
@@ -157,6 +178,25 @@ export interface AudioInput {
   audioPath?: string | null;
   speciesImageId?: number | null;
   weatherId?: number | null;
+}
+
+export interface DailyWeatherTestInput {
+  date: string;
+  weatherCode?: number | null;
+  temperatureMaxF?: number | null;
+  temperatureMinF?: number | null;
+  apparentTemperatureMaxF?: number | null;
+  apparentTemperatureMinF?: number | null;
+  precipitationSumIn?: number | null;
+  precipitationHours?: number | null;
+  snowfallSumIn?: number | null;
+  windSpeedMaxMph?: number | null;
+  windGustsMaxMph?: number | null;
+  windDirectionDominantDeg?: number | null;
+  sunrise?: string | null;
+  sunset?: string | null;
+  daylightDurationS?: number | null;
+  uvIndexMax?: number | null;
 }
 
 /**
@@ -265,6 +305,39 @@ export function createTestDb(dir: string) {
         db
           .prepare("INSERT INTO daily_images (date, species, local_path) VALUES (?, ?, ?)")
           .run(date, JSON.stringify(species), localPath).lastInsertRowid
+      );
+    },
+    addDailyWeather(dw: DailyWeatherTestInput): number {
+      return Number(
+        db
+          .prepare(
+            `INSERT INTO daily_weather (
+               date, weather_code, temperature_max_f, temperature_min_f,
+               apparent_temperature_max_f, apparent_temperature_min_f,
+               precipitation_sum_in, precipitation_hours, snowfall_sum_in,
+               wind_speed_max_mph, wind_gusts_max_mph, wind_direction_dominant_deg,
+               sunrise, sunset, daylight_duration_s, uv_index_max
+             )
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            dw.date,
+            dw.weatherCode ?? null,
+            dw.temperatureMaxF ?? null,
+            dw.temperatureMinF ?? null,
+            dw.apparentTemperatureMaxF ?? null,
+            dw.apparentTemperatureMinF ?? null,
+            dw.precipitationSumIn ?? null,
+            dw.precipitationHours ?? null,
+            dw.snowfallSumIn ?? null,
+            dw.windSpeedMaxMph ?? null,
+            dw.windGustsMaxMph ?? null,
+            dw.windDirectionDominantDeg ?? null,
+            dw.sunrise ?? null,
+            dw.sunset ?? null,
+            dw.daylightDurationS ?? null,
+            dw.uvIndexMax ?? null
+          ).lastInsertRowid
       );
     },
   };

@@ -52,6 +52,11 @@ export async function pruneOldData(storage: Storage, downloadDir: string | undef
         console.log(`Pruned ${dailyImagesDeleted} daily image(s) before ${cutoffDate}`);
     }
 
+    const { dailyWeatherDeleted } = storage.pruneDailyWeatherBefore(cutoffDate);
+    if (dailyWeatherDeleted > 0) {
+        console.log(`Pruned ${dailyWeatherDeleted} daily weather record(s) before ${cutoffDate}`);
+    }
+
     if (!downloadDir || !fs.existsSync(downloadDir)) {
         return;
     }

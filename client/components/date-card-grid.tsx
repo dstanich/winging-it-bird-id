@@ -3,10 +3,17 @@ import {
   getAudioIdentificationsForDate,
   getDateSummary,
   getDailyImage,
+  getDailyWeather,
   formatDateHeading,
 } from "@/lib/db";
 import { pageHref } from "@/lib/links";
+import {
+  describeWeatherCode,
+  formatPrecipitation,
+  formatTemperatureRange,
+} from "@/lib/weather";
 import { DailyImagePlaceholder } from "./daily-image-placeholder";
+import { WeatherIcon } from "./weather-icon";
 
 /** Responsive grid of date cards (daily image + quick stats), each linking to its date page. */
 export function DateCardGrid({ dates }: { dates: string[] }) {
@@ -30,6 +37,13 @@ export function DateCardGrid({ dates }: { dates: string[] }) {
 function DateCard({ date }: { date: string }) {
   const summary = getDateSummary(getClipsForDate(date), getAudioIdentificationsForDate(date));
   const dailyImage = getDailyImage(date);
+  const dailyWeather = getDailyWeather(date);
+  const weatherDesc = dailyWeather ? describeWeatherCode(dailyWeather.weatherCode, true) : null;
+  const tempRange = dailyWeather
+    ? formatTemperatureRange(dailyWeather.temperatureMaxF, dailyWeather.temperatureMinF)
+    : null;
+  const hasPrecip =
+    dailyWeather?.precipitationSumIn != null && dailyWeather.precipitationSumIn > 0;
   const stats = [
     { label: "Clips", value: summary.video.clipCount },
     { label: "Species seen", value: summary.video.uniqueSpeciesCount },
@@ -59,6 +73,22 @@ function DateCard({ date }: { date: string }) {
         <h3 className="font-semibold text-blue-600 dark:text-blue-400 group-hover:underline">
           {formatDateHeading(date)}
         </h3>
+        {dailyWeather && weatherDesc && (tempRange || hasPrecip) && (
+          <div
+            className="mt-1 flex items-center gap-1.5 text-sm text-zinc-700 dark:text-zinc-300"
+            title={weatherDesc.label}
+          >
+            <WeatherIcon kind={weatherDesc.icon} className="h-4 w-4 shrink-0" />
+            <span className="sr-only">{weatherDesc.label}: </span>
+            {tempRange && <span>{tempRange}</span>}
+            {hasPrecip && (
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                {tempRange ? "· " : ""}
+                {formatPrecipitation(dailyWeather.precipitationSumIn!)}
+              </span>
+            )}
+          </div>
+        )}
         <dl className="mt-1 space-y-0.5">
           {stats.map(({ label, value }) => (
             <div key={label} className="flex text-sm">

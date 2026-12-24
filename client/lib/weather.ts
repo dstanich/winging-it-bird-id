@@ -20,6 +20,25 @@ export interface Weather {
   uvIndex: number | null;
 }
 
+export interface DailyWeather {
+  date: string;
+  weatherCode: number | null;
+  temperatureMaxF: number | null;
+  temperatureMinF: number | null;
+  apparentTemperatureMaxF: number | null;
+  apparentTemperatureMinF: number | null;
+  precipitationSumIn: number | null;
+  precipitationHours: number | null;
+  snowfallSumIn: number | null;
+  windSpeedMaxMph: number | null;
+  windGustsMaxMph: number | null;
+  windDirectionDominantDeg: number | null;
+  sunrise: string | null;
+  sunset: string | null;
+  daylightDurationS: number | null;
+  uvIndexMax: number | null;
+}
+
 export type WeatherIconKind =
   | "clear-day"
   | "clear-night"
@@ -169,4 +188,48 @@ export function formatWeatherHour(observedAtIso: string): string | null {
   const ms = Date.parse(observedAtIso);
   if (Number.isNaN(ms)) return null;
   return weatherHourFormat.format(new Date(ms));
+}
+
+/** Formats daily high/low temperatures compactly (e.g. "54° / 38°F"). */
+export function formatTemperatureRange(maxF: number | null, minF: number | null): string | null {
+  if (maxF != null && minF != null) {
+    const high = Math.round(maxF) || 0;
+    const low = Math.round(minF) || 0;
+    return `${high}° / ${low}°F`;
+  }
+  if (maxF != null) return `High ${formatTemperature(maxF)}`;
+  if (minF != null) return `Low ${formatTemperature(minF)}`;
+  return null;
+}
+
+/** Formats precipitation or snowfall totals in inches (e.g. "0.24 in", "< 0.01 in"). */
+export function formatPrecipitation(inches: number): string {
+  if (inches > 0 && inches < 0.01) return "< 0.01 in";
+  const rounded = Math.round(inches * 100) / 100;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2).replace(/0$/, "")} in`;
+}
+
+/** Formats a duration in seconds as hours and minutes (e.g. "9h 14m"). */
+export function formatDuration(seconds: number): string {
+  const totalMinutes = Math.max(0, Math.round(seconds / 60));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${minutes}m`;
+  if (minutes === 0) return `${hours}h`;
+  return `${hours}h ${minutes}m`;
+}
+
+/**
+ * Formats an already-local ISO timestamp from Open-Meteo (e.g. "2026-12-24T07:14")
+ * as a 12-hour clock time (e.g. "7:14 AM") without host timezone conversion.
+ */
+export function formatLocalClockTime(localIso: string): string | null {
+  const match = /T(\d{2}):(\d{2})/.exec(localIso);
+  if (!match) return null;
+  const hour24 = parseInt(match[1], 10);
+  const minute = match[2];
+  if (hour24 < 0 || hour24 > 23) return null;
+  const suffix = hour24 < 12 ? "AM" : "PM";
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${minute} ${suffix}`;
 }

@@ -1,9 +1,9 @@
 import Database from "better-sqlite3";
 import path from "path";
 import { isUnknownSpecies, toTitleCase } from "./species";
-import type { Weather } from "./weather";
+import type { DailyWeather, Weather } from "./weather";
 
-export type { Weather } from "./weather";
+export type { DailyWeather, Weather } from "./weather";
 
 interface WeatherJoinColumns {
   w_observed_at?: string | null;
@@ -112,6 +112,25 @@ export interface DailyImage {
   species: string[];
 }
 
+interface DailyWeatherRow {
+  date: string;
+  weather_code: number | null;
+  temperature_max_f: number | null;
+  temperature_min_f: number | null;
+  apparent_temperature_max_f: number | null;
+  apparent_temperature_min_f: number | null;
+  precipitation_sum_in: number | null;
+  precipitation_hours: number | null;
+  snowfall_sum_in: number | null;
+  wind_speed_max_mph: number | null;
+  wind_gusts_max_mph: number | null;
+  wind_direction_dominant_deg: number | null;
+  sunrise: string | null;
+  sunset: string | null;
+  daylight_duration_s: number | null;
+  uv_index_max: number | null;
+}
+
 const RETENTION_DAYS = parseInt(process.env.RETENTION_DAYS || "60", 10);
 const cutoffIso = new Date(Date.now() - RETENTION_DAYS * 1000 * 60 * 60 * 24).toISOString();
 
@@ -164,6 +183,7 @@ function groupByChicagoDate<T>(rows: T[], timestamp: (row: T) => string): Map<st
 const cacheRows = process.env.NODE_ENV !== "development";
 let clipsByDate: Map<string, Clip[]> | undefined;
 let audioByDate: Map<string, AudioIdentification[]> | undefined;
+let dailyWeatherByDate: Map<string, DailyWeather> | undefined;
 
 function hasWeatherJoin(db: Database.Database, tableName: "clips" | "audio_identifications"): boolean {
   const hasTable = db
@@ -464,6 +484,61 @@ export function getDailyImage(date: string): DailyImage | null {
     imagePath: row.local_path,
     species: JSON.parse(row.species) as string[],
   };
+}
+
+function loadDailyWeatherByDate(): Map<string, DailyWeather> {
+  const db = getDb();
+  const hasTable = db
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'daily_weather'`)
+    .get();
+  const rows = hasTable
+    ? (db
+        .prepare(
+          `SELECT date, weather_code, temperature_max_f, temperature_min_f,
+                  apparent_temperature_max_f, apparent_temperature_min_f,
+                  precipitation_sum_in, precipitation_hours, snowfall_sum_in,
+                  wind_speed_max_mph, wind_gusts_max_mph, wind_direction_dominant_deg,
+                  sunrise, sunset, daylight_duration_s, uv_index_max
+           FROM daily_weather
+           WHERE date >= ?`
+        )
+        .all(toChicagoDate(cutoffIso)) as DailyWeatherRow[])
+    : [];
+  db.close();
+
+  const byDate = new Map<string, DailyWeather>();
+  for (const row of rows) {
+    byDate.set(row.date, {
+      date: row.date,
+      weatherCode: row.weather_code ?? null,
+      temperatureMaxF: row.temperature_max_f ?? null,
+      temperatureMinF: row.temperature_min_f ?? null,
+      apparentTemperatureMaxF: row.apparent_temperature_max_f ?? null,
+      apparentTemperatureMinF: row.apparent_temperature_min_f ?? null,
+      precipitationSumIn: row.precipitation_sum_in ?? null,
+      precipitationHours: row.precipitation_hours ?? null,
+      snowfallSumIn: row.snowfall_sum_in ?? null,
+      windSpeedMaxMph: row.wind_speed_max_mph ?? null,
+      windGustsMaxMph: row.wind_gusts_max_mph ?? null,
+      windDirectionDominantDeg: row.wind_direction_dominant_deg ?? null,
+      sunrise: row.sunrise ?? null,
+      sunset: row.sunset ?? null,
+      daylightDurationS: row.daylight_duration_s ?? null,
+      uvIndexMax: row.uv_index_max ?? null,
+    });
+  }
+  return byDate;
+}
+
+/**
+ * Daily weather summary for a local YYYY-MM-DD date, or null if unavailable,
+ * outside the retention window, or the DB predates the `daily_weather` table.
+ */
+export function getDailyWeather(date: string): DailyWeather | null {
+  if (date < toChicagoDate(cutoffIso)) return null;
+  const byDate = (cacheRows && dailyWeatherByDate) || loadDailyWeatherByDate();
+  if (cacheRows) dailyWeatherByDate = byDate;
+  return byDate.get(date) ?? null;
 }
 
 export interface ActiveSettings {

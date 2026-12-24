@@ -167,6 +167,11 @@ async function checkAndProcessClips(): Promise<void> {
     } catch (error) {
       console.error('Error backfilling missing weather:', error);
     }
+    try {
+      await weatherProvider.syncDailyWeather(RETENTION_DAYS);
+    } catch (error) {
+      console.error('Error syncing daily weather:', error);
+    }
   }
 
   // Generate daily species images; generateDailyImages() works out which days are ready

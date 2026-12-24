@@ -403,6 +403,67 @@ describe("getDailyImage", () => {
   });
 });
 
+describe("getDailyWeather", () => {
+  it("returns mapped daily weather metrics for a retained date and null otherwise", async () => {
+    testDb.addDailyWeather({
+      date: "2026-07-08",
+      weatherCode: 61,
+      temperatureMaxF: 78.4,
+      temperatureMinF: 61.2,
+      apparentTemperatureMaxF: 80.1,
+      apparentTemperatureMinF: 60.5,
+      precipitationSumIn: 0.42,
+      precipitationHours: 5,
+      snowfallSumIn: 0,
+      windSpeedMaxMph: 14.6,
+      windGustsMaxMph: 23.8,
+      windDirectionDominantDeg: 225,
+      sunrise: "2026-07-08T05:25",
+      sunset: "2026-07-08T20:27",
+      daylightDurationS: 54120,
+      uvIndexMax: 6.4,
+    });
+
+    const { getDailyWeather } = await loadDb();
+    expect(getDailyWeather("2026-07-08")).toEqual({
+      date: "2026-07-08",
+      weatherCode: 61,
+      temperatureMaxF: 78.4,
+      temperatureMinF: 61.2,
+      apparentTemperatureMaxF: 80.1,
+      apparentTemperatureMinF: 60.5,
+      precipitationSumIn: 0.42,
+      precipitationHours: 5,
+      snowfallSumIn: 0,
+      windSpeedMaxMph: 14.6,
+      windGustsMaxMph: 23.8,
+      windDirectionDominantDeg: 225,
+      sunrise: "2026-07-08T05:25",
+      sunset: "2026-07-08T20:27",
+      daylightDurationS: 54120,
+      uvIndexMax: 6.4,
+    });
+    expect(getDailyWeather("2026-07-09")).toBeNull();
+  });
+
+  it("excludes dates before the retention cutoff day", async () => {
+    vi.stubEnv("RETENTION_DAYS", "7");
+    testDb.addDailyWeather({ date: "2026-07-02", temperatureMaxF: 70 });
+    testDb.addDailyWeather({ date: "2026-07-03", temperatureMaxF: 75 });
+
+    const { getDailyWeather } = await loadDb();
+    expect(getDailyWeather("2026-07-02")).toBeNull();
+    expect(getDailyWeather("2026-07-03")?.temperatureMaxF).toBe(75);
+  });
+
+  it("returns null when the database predates the daily_weather table", async () => {
+    testDb.db.exec("DROP TABLE daily_weather");
+
+    const { getDailyWeather } = await loadDb();
+    expect(getDailyWeather("2026-07-08")).toBeNull();
+  });
+});
+
 function ident(overrides: Partial<Identification> = {}): Identification {
   return {
     isBird: true,

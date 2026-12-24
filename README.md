@@ -44,7 +44,7 @@ It's written in TypeScript and needs **Node.js 24 or newer** (`.nvmrc` pins it):
 
 1. `cd server && npm install`
 2. Copy `.env.example` to `.env` and fill in `GOOGLE_API_KEY` plus the FTP settings: `FTP_HOST`, `FTP_PORT`, `FTP_USERNAME`, `FTP_PASSWORD`, `FTP_PASV_URL`.
-   - **Optional hourly weather observations (Open-Meteo, free for non-commercial use, no API key needed):** set `WEATHER_ENABLED=true`, `WEATHER_LATITUDE`, and `WEATHER_LONGITUDE` (decimal degrees) in `server/.env`. When enabled, the server attaches cached hourly weather from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0 attribution shown in the weather modal) to new video clips and BirdNET-Go audio detections and automatically backfills existing observations within `RETENTION_DAYS`.
+   - **Optional hourly & daily weather (Open-Meteo, free for non-commercial use, no API key needed):** set `WEATHER_ENABLED=true`, `WEATHER_LATITUDE`, and `WEATHER_LONGITUDE` (decimal degrees) in `server/.env`. When enabled, the server attaches cached hourly weather from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0 attribution shown in the daily weather strip and observation weather modal) to new video clips and BirdNET-Go audio detections, syncs daily weather summaries (high/low, feels-like, precipitation/snow, wind, sunrise/sunset, daylight, UV max) for each observation date (refreshing today until finalized), and automatically backfills existing observations within `RETENTION_DAYS`.
 3. In the Reolink camera's own admin settings, configure FTP upload to point at this host/port with the same username/password, so it pushes recordings here on motion.
 4. `npm start` — starts the FTP listener and the periodic clip-processing loop.
 

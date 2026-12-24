@@ -17,7 +17,7 @@ import {
 } from './seed-local-uploads.ts';
 import { roundToNearestUtcHour } from './weather-provider.ts';
 import type { Storage } from './storage.ts';
-import type { BirdIdentification, WeatherInput } from './types.ts';
+import type { BirdIdentification, DailyWeatherInput, WeatherInput } from './types.ts';
 
 const AUDIO_EXTENSIONS = new Set(['wav']);
 
@@ -116,6 +116,60 @@ const WEATHER_PRESETS: WeatherPreset[] = [
     temperature_f: 44.3, apparent_temperature_f: 41.2, weather_code: 2, is_day: 0,
     relative_humidity: 70, dew_point_f: 35.2, wind_speed_mph: 5.8, wind_gusts_mph: 9.4,
     wind_direction_deg: 40, cloud_cover: 42, pressure_msl_hpa: 1015.8, visibility_mi: 10, uv_index: 0,
+  },
+];
+
+type DailyWeatherPreset = Omit<DailyWeatherInput, 'date' | 'sunrise' | 'sunset' | 'created_at' | 'updated_at'>;
+
+/** Sample daily weather presets covering dry sunny/cloudy days, rain, snow, and thunderstorm. */
+const DAILY_WEATHER_PRESETS: DailyWeatherPreset[] = [
+  // Sunny & dry
+  {
+    weather_code: 0, temperature_max_f: 72.4, temperature_min_f: 51.8,
+    apparent_temperature_max_f: 71.9, apparent_temperature_min_f: 49.6,
+    precipitation_sum_in: 0, precipitation_hours: 0, snowfall_sum_in: 0,
+    wind_speed_max_mph: 9.2, wind_gusts_max_mph: 15.4, wind_direction_dominant_deg: 225,
+    daylight_duration_s: 33480, uv_index_max: 4.8,
+  },
+  // Partly cloudy & dry
+  {
+    weather_code: 2, temperature_max_f: 54.6, temperature_min_f: 38.2,
+    apparent_temperature_max_f: 51.4, apparent_temperature_min_f: 33.8,
+    precipitation_sum_in: 0, precipitation_hours: 0, snowfall_sum_in: 0,
+    wind_speed_max_mph: 12.1, wind_gusts_max_mph: 19.8, wind_direction_dominant_deg: 310,
+    daylight_duration_s: 33300, uv_index_max: 3.1,
+  },
+  // Rainy day
+  {
+    weather_code: 61, temperature_max_f: 52.8, temperature_min_f: 41.3,
+    apparent_temperature_max_f: 48.5, apparent_temperature_min_f: 36.7,
+    precipitation_sum_in: 0.42, precipitation_hours: 5, snowfall_sum_in: 0,
+    wind_speed_max_mph: 15.3, wind_gusts_max_mph: 26.4, wind_direction_dominant_deg: 155,
+    daylight_duration_s: 33180, uv_index_max: 1.2,
+  },
+  // Overcast & breezy
+  {
+    weather_code: 3, temperature_max_f: 48.1, temperature_min_f: 34.5,
+    apparent_temperature_max_f: 43.0, apparent_temperature_min_f: 28.9,
+    precipitation_sum_in: 0, precipitation_hours: 0, snowfall_sum_in: 0,
+    wind_speed_max_mph: 14.0, wind_gusts_max_mph: 22.5, wind_direction_dominant_deg: 95,
+    daylight_duration_s: 33120, uv_index_max: 1.5,
+  },
+  // Snowy day
+  {
+    weather_code: 73, temperature_max_f: 29.4, temperature_min_f: 18.2,
+    apparent_temperature_max_f: 20.6, apparent_temperature_min_f: 8.9,
+    precipitation_sum_in: 0.28, precipitation_hours: 6, snowfall_sum_in: 2.6,
+    wind_speed_max_mph: 13.8, wind_gusts_max_mph: 24.1, wind_direction_dominant_deg: 350,
+    daylight_duration_s: 33060, uv_index_max: 0.9,
+  },
+  // Thunderstorm
+  {
+    weather_code: 95, temperature_max_f: 76.2, temperature_min_f: 61.4,
+    apparent_temperature_max_f: 80.5, apparent_temperature_min_f: 61.0,
+    precipitation_sum_in: 1.15, precipitation_hours: 4, snowfall_sum_in: 0,
+    wind_speed_max_mph: 19.6, wind_gusts_max_mph: 34.8, wind_direction_dominant_deg: 210,
+    daylight_duration_s: 33420, uv_index_max: 2.4,
   },
 ];
 
@@ -431,6 +485,14 @@ export function seedLocalDb(
       });
       totalDailyImages++;
     }
+
+    const dailyPreset = DAILY_WEATHER_PRESETS[i % DAILY_WEATHER_PRESETS.length];
+    storage.upsertDailyWeatherBatch([{
+      date: dateStr,
+      ...dailyPreset,
+      sunrise: `${dateStr}T07:14`,
+      sunset: `${dateStr}T16:28`,
+    }]);
 
     daySummaries.push({
       date: dateStr,
