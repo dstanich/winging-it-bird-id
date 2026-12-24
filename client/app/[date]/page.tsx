@@ -4,6 +4,7 @@ import {
   getAudioIdentificationsForDate,
   getDateSummary,
   getDailyImage,
+  getDailyWeather,
   formatDateHeading,
   formatClipTime,
 } from "@/lib/db";
@@ -11,6 +12,7 @@ import type { DailyImage } from "@/lib/db";
 import { ClipGrid } from "./clip-grid";
 import { ZoomableImage } from "@/components/lightbox";
 import { DailyImagePlaceholder } from "@/components/daily-image-placeholder";
+import { DailyWeatherStrip } from "@/components/daily-weather-strip";
 
 export function generateStaticParams() {
   return getAvailableDates().map((date) => ({ date }));
@@ -26,6 +28,7 @@ export default async function DatePage({
   const audioIdentifications = getAudioIdentificationsForDate(date);
   const summary = getDateSummary(clips, audioIdentifications);
   const dailyImage = getDailyImage(date);
+  const dailyWeather = getDailyWeather(date);
 
   return (
     <div className="px-4 py-8">
@@ -36,9 +39,11 @@ export default async function DatePage({
         >
           &larr; Home
         </a>
-        <h1 className="text-3xl font-bold mt-2 mb-6 text-zinc-900 dark:text-zinc-100">
+        <h1 className="text-3xl font-bold mt-2 mb-4 text-zinc-900 dark:text-zinc-100">
           {formatDateHeading(date)}
         </h1>
+
+        {dailyWeather && <DailyWeatherStrip weather={dailyWeather} />}
 
         <h2 className="text-xl font-semibold mb-3 text-zinc-800 dark:text-zinc-200">
           Summary
