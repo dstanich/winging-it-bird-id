@@ -265,4 +265,167 @@ describe('WeatherProvider', () => {
       'https://archive-api.open-meteo.com/v1/archive',
     ]);
   });
+
+  describe('syncDailyWeather', () => {
+    function makeDailyPayload(
+      startDate: string,
+      endDate: string,
+      {
+        includeForecastOnly = true,
+        snowfallUnit = 'inch',
+        snowfallVal = 0,
+        precipVal = 0.25,
+      }: {
+        includeForecastOnly?: boolean;
+        snowfallUnit?: string;
+        snowfallVal?: number;
+        precipVal?: number;
+      } = {},
+    ) {
+      const times: string[] = [];
+      const startMs = Date.parse(`${startDate}T00:00:00Z`);
+      const endMs = Date.parse(`${endDate}T00:00:00Z`);
+      for (let dayMs = startMs; dayMs <= endMs; dayMs += 86_400_000) {
+        times.push(new Date(dayMs).toISOString().slice(0, 10));
+      }
+      const n = times.length;
+      const daily: Record<string, (string | number | null)[]> = {
+        time: times,
+        weather_code: Array(n).fill(61),
+        temperature_2m_max: Array(n).fill(78.4),
+        temperature_2m_min: Array(n).fill(61.2),
+        apparent_temperature_max: Array(n).fill(80.1),
+        apparent_temperature_min: Array(n).fill(60.5),
+        precipitation_sum: Array(n).fill(precipVal),
+        precipitation_hours: Array(n).fill(3),
+        snowfall_sum: Array(n).fill(snowfallVal),
+        wind_speed_10m_max: Array(n).fill(14.6),
+        wind_gusts_10m_max: Array(n).fill(23.8),
+        wind_direction_10m_dominant: Array(n).fill(225),
+        sunrise: times.map(d => `${d}T05:30`),
+        sunset: times.map(d => `${d}T20:24`),
+        daylight_duration: Array(n).fill(53640),
+      };
+      if (includeForecastOnly) {
+        daily.uv_index_max = Array(n).fill(6.8);
+      }
+      return {
+        daily,
+        daily_units: { precipitation_sum: 'inch', snowfall_sum: snowfallUnit },
+      };
+    }
+
+    it('fetches daily summaries with literal commas and local timezone, converts cm snowfall to inches, and caches finalized days', async () => {
+      const chicagoProvider = new WeatherProvider(storage, { latitude: LAT, longitude: LON, timezone: 'America/Chicago' });
+      // NOW is 2026-07-15T18:20Z -> 2026-07-15 13:20 CDT
+      storage.addClip({ id: 1, created_at: '2026-07-10T15:00:00.000Z' });
+      storage.addClip({ id: 2, created_at: '2026-07-15T14:00:00.000Z' }); // today
+
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        expect(init?.signal).toBeDefined();
+        const parsed = new URL(url);
+        expect(parsed.origin + parsed.pathname).toBe('https://api.open-meteo.com/v1/forecast');
+        expect(url).toContain('daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_hours,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,sunrise,sunset,daylight_duration,uv_index_max');
+        expect(parsed.searchParams.get('precipitation_unit')).toBe('inch');
+        expect(parsed.searchParams.get('timezone')).toBe('America/Chicago');
+        const start = parsed.searchParams.get('start_date')!;
+        const end = parsed.searchParams.get('end_date')!;
+        return Response.json(makeDailyPayload(start, end, { snowfallUnit: 'cm', snowfallVal: 2.54 }));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const first = await chicagoProvider.syncDailyWeather(60);
+      expect(first.daysUpdated).toBe(6); // range 2026-07-10..2026-07-15
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      expect(storage.getDailyWeather('2026-07-10')).toMatchObject({
+        date: '2026-07-10',
+        weather_code: 61,
+        temperature_max_f: 78.4,
+        temperature_min_f: 61.2,
+        apparent_temperature_max_f: 80.1,
+        apparent_temperature_min_f: 60.5,
+        precipitation_sum_in: 0.25,
+        precipitation_hours: 3,
+        snowfall_sum_in: 1,
+        wind_speed_max_mph: 14.6,
+        wind_gusts_max_mph: 23.8,
+        wind_direction_dominant_deg: 225,
+        sunrise: '2026-07-10T05:30',
+        sunset: '2026-07-10T20:24',
+        daylight_duration_s: 53640,
+        uv_index_max: 6.8,
+      });
+
+      // Second pass on the same day only refreshes today (2026-07-15); 2026-07-10 is finalized
+      fetchMock.mockClear();
+      await chicagoProvider.syncDailyWeather(60);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const retryUrl = new URL(fetchMock.mock.calls[0][0]);
+      expect(retryUrl.searchParams.get('start_date')).toBe('2026-07-15');
+      expect(retryUrl.searchParams.get('end_date')).toBe('2026-07-15');
+    });
+
+    it('re-fetches yesterday once after midnight rollover when updated before day end', async () => {
+      const chicagoProvider = new WeatherProvider(storage, { latitude: LAT, longitude: LON, timezone: 'America/Chicago' });
+      storage.addClip({ id: 1, created_at: '2026-07-14T15:00:00.000Z' });
+      // Updated at 2026-07-14 23:00 CDT (2026-07-15T04:00:00Z), before midnight CDT
+      storage.upsertDailyWeatherBatch([{
+        date: '2026-07-14',
+        weather_code: 0,
+        temperature_max_f: 70,
+        temperature_min_f: 55,
+        apparent_temperature_max_f: 70,
+        apparent_temperature_min_f: 55,
+        precipitation_sum_in: 0,
+        precipitation_hours: 0,
+        snowfall_sum_in: 0,
+        wind_speed_max_mph: 5,
+        wind_gusts_max_mph: 9,
+        wind_direction_dominant_deg: 180,
+        sunrise: '2026-07-14T05:29',
+        sunset: '2026-07-14T20:25',
+        daylight_duration_s: 53760,
+        uv_index_max: 6,
+        updated_at: '2026-07-15T04:00:00.000Z',
+      }]);
+
+      const fetchMock = vi.fn(async (url: string) => {
+        const parsed = new URL(url);
+        return Response.json(makeDailyPayload(parsed.searchParams.get('start_date')!, parsed.searchParams.get('end_date')!));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      await chicagoProvider.syncDailyWeather(60);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(storage.getDailyWeather('2026-07-14')?.temperature_max_f).toBe(78.4);
+
+      // Now finalized on 2026-07-15 -> next sync does zero HTTP calls
+      fetchMock.mockClear();
+      await chicagoProvider.syncDailyWeather(60);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('uses archive endpoint without uv_index_max for dates older than 90 days and skips failed dates within a pass', async () => {
+      const chicagoProvider = new WeatherProvider(storage, { latitude: LAT, longitude: LON, timezone: 'America/Chicago' });
+      storage.addClip({ id: 10, created_at: '2026-03-10T15:00:00.000Z' });
+
+      const fetchMock = vi.fn(async (_url: string) => new Response('down', { status: 503 }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      expect(await chicagoProvider.syncDailyWeather(180)).toEqual({ daysUpdated: 0 });
+      expect(await chicagoProvider.syncDailyWeather(180)).toEqual({ daysUpdated: 0 });
+      expect(fetchMock).toHaveBeenCalledTimes(1); // deduplicated within pass
+
+      chicagoProvider.resetPass();
+      fetchMock.mockImplementationOnce(async (url: string) => {
+        const parsed = new URL(url);
+        expect(parsed.origin + parsed.pathname).toBe('https://archive-api.open-meteo.com/v1/archive');
+        expect(url).not.toContain('uv_index_max');
+        return Response.json(makeDailyPayload('2026-03-10', '2026-03-10', { includeForecastOnly: false }));
+      });
+      expect(await chicagoProvider.syncDailyWeather(180)).toEqual({ daysUpdated: 1 });
+      expect(storage.getDailyWeather('2026-03-10')?.uv_index_max).toBeNull();
+    });
+  });
 });
