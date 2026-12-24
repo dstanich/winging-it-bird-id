@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   describeWeatherCode,
   formatCompassDirection,
+  formatDuration,
+  formatLocalClockTime,
+  formatPrecipitation,
   formatPressure,
   formatTemperature,
+  formatTemperatureRange,
   formatUvIndex,
   formatVisibility,
   formatWeatherHour,
@@ -90,5 +94,35 @@ describe("weather formatters", () => {
     // 19:00Z in July (CDT, UTC-5) -> 2:00 PM
     expect(formatWeatherHour("2026-07-04T19:00:00Z")?.replace(/\s/g, " ")).toBe("2:00 PM");
     expect(formatWeatherHour("not-a-date")).toBeNull();
+  });
+
+  it("formats daily temperature ranges, handling partial or missing values", () => {
+    expect(formatTemperatureRange(54.4, 38.6)).toBe("54° / 39°F");
+    expect(formatTemperatureRange(-0.2, -5.6)).toBe("0° / -6°F");
+    expect(formatTemperatureRange(54.4, null)).toBe("High 54°F");
+    expect(formatTemperatureRange(null, 38.6)).toBe("Low 39°F");
+    expect(formatTemperatureRange(null, null)).toBeNull();
+  });
+
+  it("formats precipitation in inches", () => {
+    expect(formatPrecipitation(0)).toBe("0 in");
+    expect(formatPrecipitation(0.004)).toBe("< 0.01 in");
+    expect(formatPrecipitation(0.2)).toBe("0.2 in");
+    expect(formatPrecipitation(0.426)).toBe("0.43 in");
+    expect(formatPrecipitation(1)).toBe("1 in");
+  });
+
+  it("formats daylight duration in hours and minutes", () => {
+    expect(formatDuration(33240)).toBe("9h 14m");
+    expect(formatDuration(3600)).toBe("1h");
+    expect(formatDuration(1800)).toBe("30m");
+  });
+
+  it("formats Open-Meteo local clock timestamps without timezone shifting", () => {
+    expect(formatLocalClockTime("2026-12-24T07:14")).toBe("7:14 AM");
+    expect(formatLocalClockTime("2026-12-24T16:28")).toBe("4:28 PM");
+    expect(formatLocalClockTime("2026-12-24T00:05")).toBe("12:05 AM");
+    expect(formatLocalClockTime("2026-12-24T12:00")).toBe("12:00 PM");
+    expect(formatLocalClockTime("invalid")).toBeNull();
   });
 });
