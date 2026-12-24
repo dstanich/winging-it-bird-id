@@ -69,6 +69,27 @@ describe('Storage facade', () => {
     getAudioIdentificationsMissingWeather: ['2026-01-01T00:00:00.000Z'],
     setAudioIdentificationWeather: [1, 2],
     pruneWeatherBefore: ['2026-01-01T00:00:00.000Z'],
+    getDailyWeather: ['2026-01-01'],
+    upsertDailyWeatherBatch: [[{
+      date: '2026-01-01',
+      weather_code: 2,
+      temperature_max_f: 54,
+      temperature_min_f: 38,
+      apparent_temperature_max_f: 51,
+      apparent_temperature_min_f: 33,
+      precipitation_sum_in: 0.12,
+      precipitation_hours: 2,
+      snowfall_sum_in: 0,
+      wind_speed_max_mph: 12,
+      wind_gusts_max_mph: 20,
+      wind_direction_dominant_deg: 270,
+      sunrise: '2026-01-01T07:18',
+      sunset: '2026-01-01T16:31',
+      daylight_duration_s: 33180,
+      uv_index_max: 2.1,
+    }]],
+    getObservationTimestampsSince: ['2026-01-01T00:00:00.000Z'],
+    pruneDailyWeatherBefore: ['2026-01-01'],
   };
 
   it('has delegation test arguments for every facade method', () => {

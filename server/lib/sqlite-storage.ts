@@ -8,6 +8,8 @@ import type {
     Clip,
     DailyImageInput,
     DailyImageRow,
+    DailyWeatherInput,
+    DailyWeatherRow,
     SettingRow,
     SettingUpdates,
     SettingWithId,
@@ -131,6 +133,28 @@ export class SQLiteStorage implements StorageProvider {
                 ai_model_id INTEGER REFERENCES settings(id),
                 ai_prompt_id INTEGER REFERENCES settings(id),
                 created_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS daily_weather (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date TEXT NOT NULL UNIQUE,
+                weather_code INTEGER,
+                temperature_max_f REAL,
+                temperature_min_f REAL,
+                apparent_temperature_max_f REAL,
+                apparent_temperature_min_f REAL,
+                precipitation_sum_in REAL,
+                precipitation_hours REAL,
+                snowfall_sum_in REAL,
+                wind_speed_max_mph REAL,
+                wind_gusts_max_mph REAL,
+                wind_direction_dominant_deg REAL,
+                sunrise TEXT,
+                sunset TEXT,
+                daylight_duration_s REAL,
+                uv_index_max REAL,
+                created_at TEXT,
+                updated_at TEXT
             );
         `);
 
@@ -553,5 +577,94 @@ export class SQLiteStorage implements StorageProvider {
               AND id NOT IN (SELECT weather_id FROM audio_identifications WHERE weather_id IS NOT NULL)
         `).run(cutoffIso);
         return { weatherDeleted: result.changes };
+    }
+
+    getDailyWeather(date: string): DailyWeatherRow | null {
+        const row = this.db.prepare('SELECT * FROM daily_weather WHERE date = ?').get(date) as DailyWeatherRow | undefined;
+        return row || null;
+    }
+
+    upsertDailyWeatherBatch(records: DailyWeatherInput[]): void {
+        if (records.length === 0) return;
+        const upsert = this.db.prepare(`
+            INSERT INTO daily_weather (
+                date, weather_code, temperature_max_f, temperature_min_f,
+                apparent_temperature_max_f, apparent_temperature_min_f,
+                precipitation_sum_in, precipitation_hours, snowfall_sum_in,
+                wind_speed_max_mph, wind_gusts_max_mph, wind_direction_dominant_deg,
+                sunrise, sunset, daylight_duration_s, uv_index_max,
+                created_at, updated_at
+            )
+            VALUES (
+                @date, @weather_code, @temperature_max_f, @temperature_min_f,
+                @apparent_temperature_max_f, @apparent_temperature_min_f,
+                @precipitation_sum_in, @precipitation_hours, @snowfall_sum_in,
+                @wind_speed_max_mph, @wind_gusts_max_mph, @wind_direction_dominant_deg,
+                @sunrise, @sunset, @daylight_duration_s, @uv_index_max,
+                @created_at, @updated_at
+            )
+            ON CONFLICT(date) DO UPDATE SET
+                weather_code = excluded.weather_code,
+                temperature_max_f = excluded.temperature_max_f,
+                temperature_min_f = excluded.temperature_min_f,
+                apparent_temperature_max_f = excluded.apparent_temperature_max_f,
+                apparent_temperature_min_f = excluded.apparent_temperature_min_f,
+                precipitation_sum_in = excluded.precipitation_sum_in,
+                precipitation_hours = excluded.precipitation_hours,
+                snowfall_sum_in = excluded.snowfall_sum_in,
+                wind_speed_max_mph = excluded.wind_speed_max_mph,
+                wind_gusts_max_mph = excluded.wind_gusts_max_mph,
+                wind_direction_dominant_deg = excluded.wind_direction_dominant_deg,
+                sunrise = excluded.sunrise,
+                sunset = excluded.sunset,
+                daylight_duration_s = excluded.daylight_duration_s,
+                uv_index_max = excluded.uv_index_max,
+                updated_at = excluded.updated_at
+        `);
+        const nowIso = new Date().toISOString();
+        const transaction = this.db.transaction((rows: DailyWeatherInput[]) => {
+            for (const row of rows) {
+                upsert.run({
+                    date: row.date,
+                    weather_code: row.weather_code ?? null,
+                    temperature_max_f: row.temperature_max_f ?? null,
+                    temperature_min_f: row.temperature_min_f ?? null,
+                    apparent_temperature_max_f: row.apparent_temperature_max_f ?? null,
+                    apparent_temperature_min_f: row.apparent_temperature_min_f ?? null,
+                    precipitation_sum_in: row.precipitation_sum_in ?? null,
+                    precipitation_hours: row.precipitation_hours ?? null,
+                    snowfall_sum_in: row.snowfall_sum_in ?? null,
+                    wind_speed_max_mph: row.wind_speed_max_mph ?? null,
+                    wind_gusts_max_mph: row.wind_gusts_max_mph ?? null,
+                    wind_direction_dominant_deg: row.wind_direction_dominant_deg ?? null,
+                    sunrise: row.sunrise ?? null,
+                    sunset: row.sunset ?? null,
+                    daylight_duration_s: row.daylight_duration_s ?? null,
+                    uv_index_max: row.uv_index_max ?? null,
+                    created_at: row.created_at || nowIso,
+                    updated_at: row.updated_at || nowIso,
+                });
+            }
+        });
+        transaction(records);
+    }
+
+    getObservationTimestampsSince(sinceIso: string): string[] {
+        const clipRows = this.db.prepare(`
+            SELECT DISTINCT created_at as ts FROM clips
+            WHERE created_at IS NOT NULL AND created_at >= ?
+        `).all(sinceIso) as { ts: string }[];
+        // BirdNET-Go timestamps carry a UTC offset (e.g. -05:00), so compare instants, not strings.
+        const audioRows = this.db.prepare(`
+            SELECT DISTINCT detected_at as ts FROM audio_identifications
+            WHERE detected_at IS NOT NULL AND julianday(detected_at) >= julianday(?)
+        `).all(sinceIso) as { ts: string }[];
+        return [...clipRows, ...audioRows].map(r => r.ts);
+    }
+
+    pruneDailyWeatherBefore(cutoffDate: string): { dailyWeatherDeleted: number } {
+        // date is YYYY-MM-DD, so string comparison orders correctly.
+        const result = this.db.prepare('DELETE FROM daily_weather WHERE date < ?').run(cutoffDate);
+        return { dailyWeatherDeleted: result.changes };
     }
 }

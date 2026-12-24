@@ -767,5 +767,100 @@ describe('SQLiteStorage', () => {
       expect(storage.getWeatherByHour('2026-07-01T12:00:00Z')).not.toBeNull();
       expect(storage.getWeatherByHour('2026-07-02T00:00:00Z')).not.toBeNull();
     });
+
+    it('upserts daily weather updating existing dates, lists observation timestamps, and prunes before cutoffDate', () => {
+      openStorage();
+      expect(storage.getDailyWeather('2026-07-10')).toBeNull();
+
+      storage.upsertDailyWeatherBatch([
+        {
+          date: '2026-07-04',
+          weather_code: 61,
+          temperature_max_f: 72,
+          temperature_min_f: 58,
+          apparent_temperature_max_f: 74,
+          apparent_temperature_min_f: 57,
+          precipitation_sum_in: 0.45,
+          precipitation_hours: 4,
+          snowfall_sum_in: 0,
+          wind_speed_max_mph: 14,
+          wind_gusts_max_mph: 24,
+          wind_direction_dominant_deg: 210,
+          sunrise: '2026-07-04T05:22',
+          sunset: '2026-07-04T20:28',
+          daylight_duration_s: 54360,
+          uv_index_max: 7.5,
+          updated_at: '2026-07-04T15:00:00.000Z',
+        },
+        {
+          date: '2026-07-10',
+          weather_code: 0,
+          temperature_max_f: 81,
+          temperature_min_f: 62,
+          apparent_temperature_max_f: 83,
+          apparent_temperature_min_f: 62,
+          precipitation_sum_in: 0,
+          precipitation_hours: 0,
+          snowfall_sum_in: 0,
+          wind_speed_max_mph: 9,
+          wind_gusts_max_mph: 15,
+          wind_direction_dominant_deg: 180,
+          sunrise: '2026-07-10T05:26',
+          sunset: '2026-07-10T20:26',
+          daylight_duration_s: 54000,
+          uv_index_max: 8.2,
+          updated_at: '2026-07-10T18:00:00.000Z',
+        },
+      ]);
+
+      // Updating an existing date overwrites values (e.g. refreshing today)
+      storage.upsertDailyWeatherBatch([
+        {
+          date: '2026-07-10',
+          weather_code: 2,
+          temperature_max_f: 84,
+          temperature_min_f: 61,
+          apparent_temperature_max_f: 86,
+          apparent_temperature_min_f: 61,
+          precipitation_sum_in: 0.05,
+          precipitation_hours: 1,
+          snowfall_sum_in: 0,
+          wind_speed_max_mph: 11,
+          wind_gusts_max_mph: 18,
+          wind_direction_dominant_deg: 190,
+          sunrise: '2026-07-10T05:26',
+          sunset: '2026-07-10T20:26',
+          daylight_duration_s: 54000,
+          uv_index_max: 8.4,
+          updated_at: '2026-07-11T08:00:00.000Z',
+        },
+      ]);
+
+      expect(storage.getDailyWeather('2026-07-10')).toMatchObject({
+        weather_code: 2,
+        temperature_max_f: 84,
+        temperature_min_f: 61,
+        precipitation_sum_in: 0.05,
+        precipitation_hours: 1,
+        snowfall_sum_in: 0,
+        updated_at: '2026-07-11T08:00:00.000Z',
+      });
+
+      storage.addClip({ id: 1, created_at: '2026-07-04T14:00:00.000Z' });
+      storage.addClip({ id: 2, created_at: '2026-07-10T14:00:00.000Z' });
+      storage.addAudioIdentification({ birdnet_detection_id: 10, detected_at: '2026-07-10T10:00:00-05:00' });
+      storage.addAudioIdentification({ birdnet_detection_id: 11, detected_at: '2026-07-01T10:00:00-05:00' });
+
+      expect(storage.getObservationTimestampsSince('2026-07-04T00:00:00.000Z')).toEqual([
+        '2026-07-04T14:00:00.000Z',
+        '2026-07-10T14:00:00.000Z',
+        '2026-07-10T10:00:00-05:00',
+      ]);
+
+      // Strictly before cutoffDate: keeps 2026-07-10
+      expect(storage.pruneDailyWeatherBefore('2026-07-10')).toEqual({ dailyWeatherDeleted: 1 });
+      expect(storage.getDailyWeather('2026-07-04')).toBeNull();
+      expect(storage.getDailyWeather('2026-07-10')).not.toBeNull();
+    });
   });
 });

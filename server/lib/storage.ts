@@ -5,6 +5,8 @@ import type {
     Clip,
     DailyImageInput,
     DailyImageRow,
+    DailyWeatherInput,
+    DailyWeatherRow,
     SettingRow,
     SettingUpdates,
     SettingWithId,
@@ -249,5 +251,35 @@ export class Storage implements StorageProvider {
      */
     pruneWeatherBefore(cutoffIso: string): { weatherDeleted: number } {
         return this.provider.pruneWeatherBefore(cutoffIso);
+    }
+
+    /**
+     * Looks up a cached daily weather summary by local date (YYYY-MM-DD).
+     */
+    getDailyWeather(date: string): DailyWeatherRow | null {
+        return this.provider.getDailyWeather(date);
+    }
+
+    /**
+     * Inserts or updates a batch of daily weather summary rows keyed by local date.
+     */
+    upsertDailyWeatherBatch(records: DailyWeatherInput[]): void {
+        return this.provider.upsertDailyWeatherBatch(records);
+    }
+
+    /**
+     * Returns distinct observation timestamps from clips and audio identifications since the cutoff.
+     * @param sinceIso - ISO 8601 start instant (inclusive).
+     */
+    getObservationTimestampsSince(sinceIso: string): string[] {
+        return this.provider.getObservationTimestampsSince(sinceIso);
+    }
+
+    /**
+     * Deletes daily weather rows for local dates strictly before the cutoff date.
+     * @param cutoffDate - Local date as YYYY-MM-DD.
+     */
+    pruneDailyWeatherBefore(cutoffDate: string): { dailyWeatherDeleted: number } {
+        return this.provider.pruneDailyWeatherBefore(cutoffDate);
     }
 }

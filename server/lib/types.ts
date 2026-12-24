@@ -141,6 +141,36 @@ export interface WeatherRow extends WeatherInput {
   created_at: string | null;
 }
 
+export interface DailyWeatherInput {
+  /** Local date string, e.g. 2026-12-24. */
+  date: string;
+  weather_code: number | null;
+  temperature_max_f: number | null;
+  temperature_min_f: number | null;
+  apparent_temperature_max_f: number | null;
+  apparent_temperature_min_f: number | null;
+  precipitation_sum_in: number | null;
+  precipitation_hours: number | null;
+  snowfall_sum_in: number | null;
+  wind_speed_max_mph: number | null;
+  wind_gusts_max_mph: number | null;
+  wind_direction_dominant_deg: number | null;
+  /** Local sunrise ISO string from Open-Meteo (e.g. 2026-12-24T07:14). */
+  sunrise: string | null;
+  /** Local sunset ISO string from Open-Meteo (e.g. 2026-12-24T16:28). */
+  sunset: string | null;
+  daylight_duration_s: number | null;
+  uv_index_max: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface DailyWeatherRow extends DailyWeatherInput {
+  id: number;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
 /**
  * Operations every storage provider implements. The Storage facade delegates
  * each one to its provider, so a method added here must be added to both.
@@ -173,4 +203,8 @@ export interface StorageProvider {
   getAudioIdentificationsMissingWeather(sinceIso: string): { id: number; detected_at: string }[];
   setAudioIdentificationWeather(id: number, weatherId: number): void;
   pruneWeatherBefore(cutoffIso: string): { weatherDeleted: number };
+  getDailyWeather(date: string): DailyWeatherRow | null;
+  upsertDailyWeatherBatch(records: DailyWeatherInput[]): void;
+  getObservationTimestampsSince(sinceIso: string): string[];
+  pruneDailyWeatherBefore(cutoffDate: string): { dailyWeatherDeleted: number };
 }
