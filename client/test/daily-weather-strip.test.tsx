@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { DailyWeatherStrip } from "@/components/daily-weather-strip";
 import type { DailyWeather } from "@/lib/weather";
@@ -29,12 +30,22 @@ function makeDailyWeather(overrides: Partial<DailyWeather> = {}): DailyWeather {
 }
 
 describe("DailyWeatherStrip", () => {
-  it("renders high/low, feels-like, wind, sunrise/sunset, UV max, and Open-Meteo attribution without a details link or dry precip row", () => {
-    render(<DailyWeatherStrip weather={makeDailyWeather()} />);
+  it("renders main weather info and starts collapsed below lg with desktop always expanded classes", () => {
+    const { container } = render(<DailyWeatherStrip weather={makeDailyWeather()} />);
 
     expect(screen.getByText("55° / 38°F")).toBeInTheDocument();
     expect(screen.getByText("Partly Cloudy")).toBeInTheDocument();
     expect(screen.getByText("Feels like 51° / 34°F")).toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Show weather details" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveClass("lg:hidden");
+
+    const detailsRegion = container.querySelector("[data-weather-details]")!;
+    expect(toggle).toHaveAttribute("aria-controls", detailsRegion.id);
+    expect(detailsRegion).toHaveClass("grid-rows-[0fr]", "opacity-0", "invisible");
+    expect(detailsRegion).toHaveClass("lg:grid-rows-[1fr]", "lg:opacity-100", "lg:visible");
+
     expect(screen.queryByText("Precip")).not.toBeInTheDocument();
     expect(screen.getByText("Max 12 mph NW (gusts 20 mph)")).toBeInTheDocument();
     expect(screen.getByText("7:14 AM – 4:28 PM (9h 14m)")).toBeInTheDocument();
@@ -44,6 +55,28 @@ describe("DailyWeatherStrip", () => {
       "https://open-meteo.com/"
     );
     expect(screen.queryByText(/more details/i)).not.toBeInTheDocument();
+  });
+
+  it("toggles expanded and collapsed state when clicking the chevron button", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<DailyWeatherStrip weather={makeDailyWeather()} />);
+
+    const showButton = screen.getByRole("button", { name: "Show weather details" });
+    const detailsRegion = container.querySelector("[data-weather-details]")!;
+    const chevronSvg = showButton.querySelector("svg")!;
+
+    expect(chevronSvg).not.toHaveClass("rotate-180");
+
+    await user.click(showButton);
+    const hideButton = screen.getByRole("button", { name: "Hide weather details" });
+    expect(hideButton).toHaveAttribute("aria-expanded", "true");
+    expect(detailsRegion).toHaveClass("grid-rows-[1fr]", "opacity-100", "visible");
+    expect(chevronSvg).toHaveClass("rotate-180");
+
+    await user.click(hideButton);
+    expect(screen.getByRole("button", { name: "Show weather details" })).toHaveAttribute("aria-expanded", "false");
+    expect(detailsRegion).toHaveClass("grid-rows-[0fr]", "opacity-0", "invisible");
+    expect(chevronSvg).not.toHaveClass("rotate-180");
   });
 
   it("renders precipitation hours and snowfall when present", () => {
