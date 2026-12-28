@@ -143,7 +143,16 @@ export default async function DatePage({
 
 function DailyImagePanel({ dailyImage }: { dailyImage: DailyImage | null }) {
   // Small fixed square so the placeholder doesn't make the summary taller than the stat columns.
-  if (!dailyImage) return <DailyImagePlaceholder status="pending" className="h-28 w-28" />;
+  if (!dailyImage) {
+    return (
+      <div>
+        <DailyImagePlaceholder status="pending" className="h-28 w-28" />
+        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+          Generated after the day ends (7 AM local time).
+        </p>
+      </div>
+    );
+  }
   if (!dailyImage.imagePath) return <DailyImagePlaceholder status="no-birds" className="h-28 w-28" />;
 
   const alt = `Cartoon illustration of ${dailyImage.species.join(", ")}`;
