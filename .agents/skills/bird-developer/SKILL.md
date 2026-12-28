@@ -194,6 +194,10 @@ After initial implementation, tests, docs, and commits are complete, run the `bi
 
 2. **Format the Pull Request**:
 
+Keep the PR body **concise, self-contained, and focused strictly on what was implemented**:
+- Write for a reviewer who has no prior chat context — never reference internal brainstorming labels (e.g., `"Option 1"`), rejected alternatives, or things that were *not* done.
+- Keep each section short and to the point (one line per bullet where possible). Omit skipped nit items from the `bird-reviewer` summary unless a real `fix` item remains unresolved after Round 3.
+
 Format the Pull Request using this exact structure:
 
 - **PR Title**: Conventional Commit format (e.g., `feat(client): add species filter pill to date view`)
@@ -201,23 +205,22 @@ Format the Pull Request using this exact structure:
   ```markdown
   ## Acceptance Criteria
 
-  - [x] <Criterion 1 — and how it was verified>
-  - [x] <Criterion 2 — and how it was verified>
+  - [x] <Concise criterion — what was built/verified>
 
   ## Solution
 
-  <Concise explanation of the changes made across server/, client/, docs, and tests.>
+  - **`<path>`**: <Concise explanation of what changed.>
 
   ## Assumptions Made
 
-  - <Assumption 1 (or "None — all requirements were explicitly specified.")>
+  - <Key assumption, if any (or "None — all requirements were explicitly specified.")>
 
   ## Relevant Data & Verification
 
   - **Model(s) used**: <Exact model name and version, e.g., `Gemini 3.8 Flash via Antigravity` / `Claude 3.7 Sonnet via Claude Code` (`bird-reviewer` inherited same model at `high` effort)>
   - **Branch**: `dev/<slug>`
   - **Checks run**: <e.g., `server: typecheck + vitest`, `client: eslint + vitest + next build`>
-  - **`bird-reviewer` summary**: <Number of review rounds run, issues fixed, and any skipped/remaining items>
+  - **`bird-reviewer` summary**: <Rounds run and issues fixed (plus any unresolved `fix` items after Round 3, if any)>
 
   ## Screenshots
 
