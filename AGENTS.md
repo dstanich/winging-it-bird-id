@@ -58,14 +58,16 @@ Hobby project that runs a local FTP server for a Reolink camera (pointed at a bi
 │   │   ├── weather-modal.tsx      # Client component: portaled modal showing full hourly weather metrics and Open-Meteo attribution
 │   │   ├── site-header.tsx        # Server component: sticky site-wide header bar (logo + title → home, GitHub icon), rendered by layout.tsx
 │   │   ├── date-card-grid.tsx     # Server component: responsive date cards (daily image or placeholder + clip/species/song stats), used by / and /all-dates
-│   │   ├── daily-image-placeholder.tsx  # Dashed PENDING / "No birds identified" placeholder; caller sets the size
+│   │   ├── daily-image-placeholder.tsx  # Dashed PENDING (optional hint) / "No birds identified" placeholder; caller sets the size
+│   │   ├── daily-preview-collage.tsx    # Square 1–4 image preview collage ("Art pending" / "Live preview") for pending date cards
 │   │   └── daily-weather-strip.tsx # Client component: compact horizontal daily weather bar on /[date]/ (collapsible on tablet/mobile)
 │   ├── lib/
+│   │   ├── daily-preview.ts       # selectDailyPreviewItems(): picks up to 4 real preview images for pending date cards (browser-safe)
 │   │   ├── db.ts                  # SQLite queries (build-time only)
 │   │   ├── links.ts               # pageHref(): internal link helper for S3-compatible URLs
 │   │   ├── species.ts             # isUnknownSpecies()/isKnownSpecies()/toTitleCase(): browser-safe, shared by db.ts and clip-grid.tsx
 │   │   └── weather.ts             # Weather type, WMO code descriptions, and display formatters: browser-safe, shared by db.ts and UI components
-│   ├── test/                      # Vitest suite: db, links, species, weather, daily-weather-strip, clip-grid, lightbox tests, plus setup.ts + helpers.ts
+│   ├── test/                      # Vitest suite: db, links, species, weather, daily-preview, daily-preview-collage, date-card-grid, daily-weather-strip, clip-grid, lightbox tests, plus setup.ts + helpers.ts
 │   ├── vitest.config.mts
 │   ├── public/
 │   │   ├── images/                # Logo, favicons, GitHub mark, feeder photo
