@@ -7,12 +7,14 @@ import {
   formatDateHeading,
 } from "@/lib/db";
 import { pageHref } from "@/lib/links";
+import { selectDailyPreviewItems } from "@/lib/daily-preview";
 import {
   describeWeatherCode,
   formatPrecipitation,
   formatTemperatureRange,
 } from "@/lib/weather";
 import { DailyImagePlaceholder } from "./daily-image-placeholder";
+import { DailyPreviewCollage } from "./daily-preview-collage";
 import { WeatherIcon } from "./weather-icon";
 
 /** Responsive grid of date cards (daily image + quick stats), each linking to its date page. */
@@ -20,8 +22,9 @@ export function DateCardGrid({ dates }: { dates: string[] }) {
   return (
     <>
       <p className="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
-        Each image is an AI-generated representation of the birds that visited that day.
-        Click a date to see the real camera images and audio clips.
+        Completed days show an AI-generated illustration of the birds that visited; pending days
+        preview real captures until the daily art is generated. Click a date to see all camera
+        images and audio clips.
       </p>
       <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {dates.map((date) => (
@@ -35,8 +38,11 @@ export function DateCardGrid({ dates }: { dates: string[] }) {
 }
 
 function DateCard({ date }: { date: string }) {
-  const summary = getDateSummary(getClipsForDate(date), getAudioIdentificationsForDate(date));
+  const clips = getClipsForDate(date);
+  const audioIdentifications = getAudioIdentificationsForDate(date);
+  const summary = getDateSummary(clips, audioIdentifications);
   const dailyImage = getDailyImage(date);
+  const previewItems = !dailyImage ? selectDailyPreviewItems(clips, audioIdentifications) : [];
   const dailyWeather = getDailyWeather(date);
   const weatherDesc = dailyWeather ? describeWeatherCode(dailyWeather.weatherCode, true) : null;
   const tempRange = dailyWeather
@@ -57,7 +63,15 @@ function DateCard({ date }: { date: string }) {
     >
       <div className="p-2">
         {!dailyImage ? (
-          <DailyImagePlaceholder status="pending" className="aspect-square w-full" />
+          previewItems.length > 0 ? (
+            <DailyPreviewCollage items={previewItems} />
+          ) : (
+            <DailyImagePlaceholder
+              status="pending"
+              className="aspect-square w-full"
+              hint="Daily art after day ends"
+            />
+          )
         ) : !dailyImage.imagePath ? (
           <DailyImagePlaceholder status="no-birds" className="aspect-square w-full" />
         ) : (

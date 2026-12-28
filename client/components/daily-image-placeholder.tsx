@@ -9,9 +9,11 @@ const baseClass =
 export function DailyImagePlaceholder({
   status,
   className,
+  hint,
 }: {
   status: "pending" | "no-birds";
   className: string;
+  hint?: string;
 }) {
   return (
     <div className={`${baseClass} ${className}`}>
@@ -31,6 +33,11 @@ export function DailyImagePlaceholder({
             <path d="M12 7v5l3 2" />
           </svg>
           <span className="text-xs font-semibold tracking-widest">PENDING</span>
+          {hint && (
+            <span className="max-w-[14rem] text-xs font-normal leading-snug text-zinc-500 dark:text-zinc-400">
+              {hint}
+            </span>
+          )}
         </>
       ) : (
         <span className="text-xs font-medium">No birds identified</span>
