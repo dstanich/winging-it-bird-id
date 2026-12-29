@@ -34,6 +34,8 @@ For local development or a fresh `git worktree` (without a camera or API keys), 
 
 This idempotent script installs (or clones from the main worktree) `node_modules` across `server/`, `client/`, and `client/scripts/scheduled-publish/`, seeds 15 days of offline test data into `server/data/bird-data.db` and `server/downloads/`, and creates the `client/public/downloads` symlink. It also runs automatically via `SessionStart` hooks in Antigravity (`.agents/hooks.json`) and Claude Code (`.claude/settings.json`). Pass `--link-env` if you also want to symlink `server/.env` and `client/.env` from your main checkout for live API testing.
 
+To remove clean worktrees under `.worktrees/` whose GitHub PR has been merged (including squash/rebase merges), run `./scripts/cleanup-worktrees.sh` (pass `--dry-run` to preview).
+
 ### Server
 
 The server is a Node.js application that runs a local FTP server for the camera to push recorded clips to, extracts thumbnails from those clips, communicates with the AI provider, and stores the results into storage.

@@ -81,7 +81,8 @@ Hobby project that runs a local FTP server for a Reolink camera (pointed at a bi
 │   └── docker.yml                 # PR/push to main touching server/ or client/: builds both Docker images (no push)
 ├── .worktrees/                    # Isolated in-repo git worktrees for agent tasks (.worktrees/<slug>, git-ignored)
 ├── scripts/
-│   └── setup-worktree.sh          # Idempotent local/worktree bootstrap: installs/clones node_modules, runs seed:local-db, links client/public/downloads (optional --link-env, --days <n>)
+│   ├── setup-worktree.sh          # Idempotent local/worktree bootstrap: installs/clones node_modules, runs seed:local-db, links client/public/downloads (optional --link-env, --days <n>)
+│   └── cleanup-worktrees.sh       # Safely removes clean .worktrees/* worktrees and local branches whose exact HEAD matches a merged GitHub PR (optional --dry-run, --skip <slug>)
 ├── test-birds/                    # Committed test media: images/ (bird photos + non*.jpg non-bird photos), audio/ (wav clips), daily/ (placeholder daily AI images)
 ├── .agents/
 │   ├── hooks.json                 # Antigravity hooks: SessionStart worktree bootstrap + PreToolUse blocking reads of server/.env and client/.env
@@ -115,6 +116,7 @@ There is no root-level `package.json` — `server/`, `client/`, and `client/scri
 ```bash
 ./scripts/setup-worktree.sh              # Idempotent: clones/installs node_modules in all 3 packages, seeds server/data/bird-data.db (15 days), links client/public/downloads (also runs automatically on SessionStart in Antigravity and Claude Code)
 ./scripts/setup-worktree.sh --link-env   # Also symlinks server/.env and client/.env from the main worktree for manual live testing
+./scripts/cleanup-worktrees.sh           # Removes clean .worktrees/* worktrees + local branches whose HEAD matches a merged GitHub PR (supports --dry-run, --skip <slug>)
 ```
 
 ### Server (`cd server`)
