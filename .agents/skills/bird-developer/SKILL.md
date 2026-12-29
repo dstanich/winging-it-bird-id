@@ -55,9 +55,9 @@ Every `bird-developer` task runs on a branch named `dev/<slug>` inside an isolat
    - **If the current working directory (`pwd -P`) is already `$WORKTREE_DIR`**:
      - Verify it is clean and on branch `dev/<slug>`.
    - **If the current working directory is anywhere else** (e.g. primary checkout, external tool worktree in `~/.gemini/...`, or another worktree):
-     - Prune stale worktree references:
+     - Prune stale refs and remove any clean worktrees under `.worktrees/` whose PR has already been merged (best-effort; skips `<slug>`, dirty worktrees, and branches without an exact merged PR `headRefOid` match):
        ```bash
-       git -C "$REPO_ROOT" worktree prune
+       "$REPO_ROOT/scripts/cleanup-worktrees.sh" --skip <slug>
        ```
      - If `$WORKTREE_DIR` already exists:
        - Ensure it is on `dev/<slug>`: `git -C "$WORKTREE_DIR" checkout dev/<slug>`
